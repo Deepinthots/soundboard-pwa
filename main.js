@@ -1881,11 +1881,24 @@
         limiter.connect(context.destination);
 
         const startAt = context.currentTime + 0.06;
+        const MAX_NOTE_DURATION = 0.65;
+        const MAX_POLYPHONY = 4;
+        const activeEndTimes = [];
+        let scheduledCount = 0;
         let maxEnd = 0;
 
         for (const note of notes) {
           const when = startAt + note.time / speed;
-          const dur = Math.max(0.06, Math.min(note.duration / speed, buffer.duration));
+          // Drop expired voices and cap simultaneous voices to avoid chaotic mud.
+          for (let i = activeEndTimes.length - 1; i >= 0; i--) {
+            if (activeEndTimes[i] <= when) activeEndTimes.splice(i, 1);
+          }
+          if (activeEndTimes.length >= MAX_POLYPHONY) continue;
+
+          const dur = Math.max(0.06, Math.min(note.duration / speed, buffer.duration, MAX_NOTE_DURATION));
+          activeEndTimes.push(when + dur);
+          scheduledCount++;
+
           const semitones = note.midi - baseMidi + octaveOffset * 12;
           const rate = Math.max(0.125, Math.min(8, Math.pow(2, semitones / 12)));
 
@@ -1918,7 +1931,8 @@
           playBtn.disabled = false;
           playBtn.textContent = '■ Stop Song';
         }
-        if (statusEl) statusEl.textContent = `Playing ${notes.length} notes with "${sound.name}"`;
+        const longNote = buffer.duration > 2.5 ? ' (capped at 0.65s/note)' : '';
+        if (statusEl) statusEl.textContent = `Playing ${scheduledCount} notes with "${sound.name}"${longNote}`;
         setPlaybackLabel(`🎹 ${sound.name}`);
 
         midiEndTimer = setTimeout(() => {
