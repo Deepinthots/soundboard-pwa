@@ -62,6 +62,39 @@
   let filterMode = 'all';
   let sortMode = 'name';
 
+  const PRESETS_STORAGE_KEY = 'archives-fx-presets-v1';
+  let fxPresets = {};
+  try {
+    const storedPresets = JSON.parse(localStorage.getItem(PRESETS_STORAGE_KEY) || '{}');
+    if (storedPresets && typeof storedPresets === 'object' && !Array.isArray(storedPresets)) {
+      fxPresets = storedPresets;
+    }
+  } catch (error) {
+    console.warn('Effect presets unavailable:', error);
+  }
+
+  const SEEN_SOUNDS_KEY = 'archives-seen-sounds-v1';
+  const NEW_SOUNDS_KEY = 'archives-new-sounds-v1';
+  let seenSounds = new Set();
+  let newSounds = new Set();
+  try {
+    const storedSeen = JSON.parse(localStorage.getItem(SEEN_SOUNDS_KEY) || 'null');
+    if (Array.isArray(storedSeen)) {
+      seenSounds = new Set(storedSeen.filter(item => typeof item === 'string'));
+    } else {
+      const prevCached = JSON.parse(localStorage.getItem(SOUND_CACHE_KEY) || '[]');
+      if (Array.isArray(prevCached)) {
+        seenSounds = new Set(prevCached.map(f => String(f).replace(/\.mp3$/i, '')));
+      }
+    }
+    const storedNew = JSON.parse(localStorage.getItem(NEW_SOUNDS_KEY) || '[]');
+    if (Array.isArray(storedNew)) {
+      newSounds = new Set(storedNew.filter(item => typeof item === 'string'));
+    }
+  } catch (error) {
+    console.warn('New-sound tracking unavailable:', error);
+  }
+
   const REVERB_STORAGE_KEY = 'archives-reverb-level-v1';
   let reverbLevel = 0;
   try {
@@ -395,6 +428,24 @@
       sounds = filenames.map(buildSound);
 
       window.OFFICE_SOUNDS = sounds;
+
+      const discoveredNames = sounds.map(s => s.name);
+      if (seenSounds.size === 0) {
+        seenSounds = new Set(discoveredNames);
+      } else {
+        let added = false;
+        for (const name of discoveredNames) {
+          if (!seenSounds.has(name)) {
+            seenSounds.add(name);
+            newSounds.add(name);
+            added = true;
+          }
+        }
+        if (added) {
+          try { localStorage.setItem(NEW_SOUNDS_KEY, JSON.stringify([...newSounds])); } catch (_) {}
+        }
+      }
+      try { localStorage.setItem(SEEN_SOUNDS_KEY, JSON.stringify([...seenSounds])); } catch (_) {}
 
       // Replace the saved list only after
       // successful discovery.
@@ -1270,6 +1321,12 @@
       name.textContent = sound.name;
 
       row.append(favBtn, name);
+      if (newSounds.has(sound.name)) {
+        const badge = document.createElement('span');
+        badge.className = 'sound-new-badge';
+        badge.textContent = 'NEW';
+        row.append(badge);
+      }
       button.append(row);
 
       if (sound.artist && sound.artist !== 'Office') {
@@ -1342,6 +1399,15 @@
   }
 
   async function play(sound, { reverse = false } = {}) {
+    if (newSounds.has(sound.name)) {
+      newSounds.delete(sound.name);
+      try { localStorage.setItem(NEW_SOUNDS_KEY, JSON.stringify([...newSounds])); } catch (_) {}
+      document.querySelectorAll('.sound-button[data-sound-name]').forEach(btn => {
+        if (btn.dataset.soundName === sound.name) {
+          btn.querySelector('.sound-new-badge')?.remove();
+        }
+      });
+    }
     if (!overlapEnabled) {
       stopCurrent();
     }
@@ -1595,6 +1661,76 @@
       'click',
       () => setPosition(0)
     );
+
+    const savePresetsStorage = () => {
+      try { localStorage.setItem(PRESETS_STORAGE_KEY, JSON.stringify(fxPresets)); }
+      catch (error) { console.warn('Unable to save presets:', error); }
+    };
+
+    const renderPresets = (selectedName = '') => {
+      const select = $('preset-select');
+      const delBtn = $('preset-delete');
+      if (!select) return;
+      const names = Object.keys(fxPresets).sort((a, b) => a.localeCompare(b));
+      select.replaceChildren();
+      const placeholder = document.createElement('option');
+      placeholder.value = '';
+      placeholder.textContent = names.length ? 'Presets…' : 'No saved presets';
+      select.appendChild(placeholder);
+      for (const name of names) {
+        const opt = document.createElement('option');
+        opt.value = name;
+        opt.textContent = name;
+        select.appendChild(opt);
+      }
+      select.value = names.includes(selectedName) ? selectedName : '';
+      if (delBtn) delBtn.disabled = !select.value;
+    };
+
+    const applyPreset = name => {
+      const preset = fxPresets[name];
+      if (!preset) return;
+      if (preset.mode) setMode(preset.mode);
+      if (Number.isFinite(preset.position)) setPosition(preset.position);
+      if (Number.isFinite(preset.reverbLevel)) setReverb(preset.reverbLevel);
+      if (Number.isFinite(preset.echoLevel)) setEcho(preset.echoLevel);
+      if (preset.voiceFilter) setVoiceFilter(preset.voiceFilter);
+      if (Number.isFinite(preset.volumeLevel)) setVolume(preset.volumeLevel);
+    };
+
+    $('preset-select')?.addEventListener('change', event => {
+      const name = event.target.value;
+      const delBtn = $('preset-delete');
+      if (delBtn) delBtn.disabled = !name;
+      if (name) applyPreset(name);
+    });
+
+    $('preset-save')?.addEventListener('click', () => {
+      const raw = window.prompt('Save current effects as preset:');
+      const name = raw ? raw.trim() : '';
+      if (!name) return;
+      fxPresets[name] = {
+        mode,
+        position,
+        reverbLevel,
+        echoLevel,
+        voiceFilter,
+        volumeLevel
+      };
+      savePresetsStorage();
+      renderPresets(name);
+    });
+
+    $('preset-delete')?.addEventListener('click', () => {
+      const select = $('preset-select');
+      const name = select?.value;
+      if (!name || !fxPresets[name]) return;
+      delete fxPresets[name];
+      savePresetsStorage();
+      renderPresets('');
+    });
+
+    renderPresets();
 
     document.querySelectorAll(
       '[data-playback-mode]'
