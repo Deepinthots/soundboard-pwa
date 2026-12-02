@@ -1438,22 +1438,19 @@
     renderNumpad();
     renderStats();
 
-    for (const selectId of ['midi-sound-select', 'piano-sound-select']) {
-      const sel = $(selectId);
-      if (sel && sounds.length > 0) {
-        const prev = sel.value || sel.dataset.savedSound || '';
-        if (sel.options.length !== sounds.length) {
-          sel.replaceChildren();
-          for (const s of sounds) {
-            const opt = document.createElement('option');
-            opt.value = s.name;
-            opt.textContent = s.name;
-            sel.appendChild(opt);
-          }
-          if (prev && sounds.some(s => s.name === prev)) {
-            sel.value = prev;
-            delete sel.dataset.savedSound;
-          }
+    const midiSel = $('midi-sound-select');
+    if (midiSel && sounds.length > 0) {
+      const prev = midiSel.value;
+      if (midiSel.options.length !== sounds.length) {
+        midiSel.replaceChildren();
+        for (const s of sounds) {
+          const opt = document.createElement('option');
+          opt.value = s.name;
+          opt.textContent = s.name;
+          midiSel.appendChild(opt);
+        }
+        if (prev && sounds.some(s => s.name === prev)) {
+          midiSel.value = prev;
         }
       }
     }
@@ -2079,62 +2076,77 @@
     // Snap to eighth notes (1/2 of a quarter-note beat)
     const getStepSec = () => 60 / getPianoBpm() / 2;
 
+    let studioSaveTimer = null;
     const saveStudioState = () => {
-      try {
-        localStorage.setItem(STUDIO_STORAGE_KEY, JSON.stringify({
-          bpm: getPianoBpm(),
-          tracks: studioTracks.map(t => ({
-            soundName: t.soundName,
-            octave: t.octave,
-            muted: t.muted,
-            pattern: t.pattern
-          }))
-        }));
-      } catch (_) {}
+      clearTimeout(studioSaveTimer);
+      studioSaveTimer = setTimeout(() => {
+        try {
+          localStorage.setItem(STUDIO_STORAGE_KEY, JSON.stringify({
+            bpm: getPianoBpm(),
+            tracks: studioTracks.map(t => ({
+              soundName: t.soundName,
+              octave: t.octave,
+              muted: t.muted,
+              pattern: t.pattern
+            }))
+          }));
+        } catch (_) {}
+      }, 150);
+    };
+
+    const scheduleStudioBuffer = (context, buffer, octaveShift, midi, durationSec, holdControl) => {
+      const semitones = midi - 60 + octaveShift * 12;
+      const rate = Math.max(0.125, Math.min(8, Math.pow(2, semitones / 12)));
+
+      const src = context.createBufferSource();
+      src.buffer = buffer;
+      src.playbackRate.value = rate;
+      const env = context.createGain();
+      const now = context.currentTime;
+      const vol = Math.max(0.001, 0.65 * effectiveVolume());
+      const targetDur = durationSec ?? getStepSec() * 1.05;
+      const dur = Math.min(buffer.duration, targetDur);
+      env.gain.setValueAtTime(0.001, now);
+      env.gain.linearRampToValueAtTime(vol, now + 0.008);
+      env.gain.setValueAtTime(vol, now + Math.max(0.01, dur - 0.05));
+      env.gain.exponentialRampToValueAtTime(0.001, now + dur + 0.03);
+      src.connect(env);
+      env.connect(context.destination);
+      src.start(now);
+      src.stop(now + dur + 0.04);
+      activeMidiNodes.add(src);
+      src.onended = () => {
+        activeMidiNodes.delete(src);
+        try { env.disconnect(); } catch (_) {}
+      };
+      if (holdControl) {
+        holdControl.stop = () => {
+          const t = context.currentTime;
+          env.gain.cancelScheduledValues(t);
+          env.gain.setValueAtTime(Math.max(0.001, env.gain.value), t);
+          env.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
+          try { src.stop(t + 0.09); } catch (_) {}
+        };
+      }
     };
 
     const playStudioNote = async (soundName, octaveShift, midi, durationSec = null, holdControl = null) => {
       const sound = sounds.find(s => s.name === soundName);
       if (!sound || !window.Tone || !Tone.getContext) return;
-      try {
-        await Tone.start();
-        if (holdControl?.released) return;
-        const context = Tone.getContext().rawContext;
-        const buffer = await getMidiSoundBuffer(sound, context);
-        if (holdControl?.released) return;
-        const semitones = midi - 60 + octaveShift * 12;
-        const rate = Math.max(0.125, Math.min(8, Math.pow(2, semitones / 12)));
-
-        const src = context.createBufferSource();
-        src.buffer = buffer;
-        src.playbackRate.value = rate;
-        const env = context.createGain();
-        const now = context.currentTime;
-        const vol = Math.max(0.001, 0.65 * effectiveVolume());
-        const targetDur = durationSec ?? getStepSec() * 1.05;
-        const dur = Math.min(buffer.duration, targetDur);
-        env.gain.setValueAtTime(0.001, now);
-        env.gain.linearRampToValueAtTime(vol, now + 0.008);
-        env.gain.setValueAtTime(vol, now + Math.max(0.01, dur - 0.05));
-        env.gain.exponentialRampToValueAtTime(0.001, now + dur + 0.03);
-        src.connect(env);
-        env.connect(context.destination);
-        src.start(now);
-        src.stop(now + dur + 0.04);
-        activeMidiNodes.add(src);
-        src.onended = () => {
-          activeMidiNodes.delete(src);
-          try { env.disconnect(); } catch (_) {}
-        };
-        if (holdControl) {
-          holdControl.stop = () => {
-            const t = context.currentTime;
-            env.gain.cancelScheduledValues(t);
-            env.gain.setValueAtTime(Math.max(0.001, env.gain.value), t);
-            env.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
-            try { src.stop(t + 0.09); } catch (_) {}
-          };
+      const context = Tone.getContext().rawContext;
+      const cached = decodedBufferCache.get(sound.url);
+      if (cached && context.state === 'running') {
+        if (!holdControl?.released) {
+          scheduleStudioBuffer(context, cached, octaveShift, midi, durationSec, holdControl);
         }
+        return;
+      }
+      try {
+        if (context.state !== 'running') await Tone.start();
+        if (holdControl?.released) return;
+        const buffer = cached || await getMidiSoundBuffer(sound, context);
+        if (holdControl?.released) return;
+        scheduleStudioBuffer(context, buffer, octaveShift, midi, durationSec, holdControl);
       } catch (error) {
         console.warn('Studio note error:', error);
       }
@@ -2391,6 +2403,21 @@
         return -1;
       };
 
+      const corner = document.createElement('div');
+      corner.className = 'pr-header-cell';
+      corner.textContent = '1/8';
+      grid.appendChild(corner);
+
+      for (let c = 0; c < STEPS; c++) {
+        const hCell = document.createElement('div');
+        const beatNum = Math.floor((c % 8) / 2) + 1;
+        hCell.className = 'pr-header-cell' +
+          (c % 2 === 0 ? ' beat-start' : '') +
+          (c === 8 ? ' measure-start' : '');
+        hCell.textContent = c % 2 === 0 ? String(beatNum) : '&';
+        grid.appendChild(hCell);
+      }
+
       prRows.forEach((row, rIdx) => {
         const keyBtn = document.createElement('button');
         keyBtn.type = 'button';
@@ -2425,6 +2452,7 @@
           cell.tabIndex = 0;
           cell.className = 'pr-cell' +
             (c % 2 === 0 ? ' beat-start' : '') +
+            (c === 8 ? ' measure-start' : '') +
             (row.sharp ? ' is-sharp-row' : '');
           cell.setAttribute('aria-label', `${soundName} ${row.name} step ${c + 1}`);
           cell.setAttribute('aria-pressed', 'false');
@@ -2521,13 +2549,6 @@
     });
     $('studio-close-btn')?.addEventListener('click', () => setStudioOpen(false));
 
-    $('studio-add-btn')?.addEventListener('click', () => {
-      const name = $('piano-sound-select')?.value;
-      if (!name) return;
-      addStudioTrack(name);
-      saveStudioState();
-    });
-
     // Drag-and-drop onto Studio panel adds a new track; onto MIDI Upload selects instrument
     const pianoPanelEl = $('piano-panel');
     if (pianoPanelEl) {
@@ -2606,10 +2627,13 @@
       if (stopBtn) stopBtn.disabled = false;
 
       const stepSec = getStepSec();
+      let prevStep = null;
       const tick = () => {
         if (!pianoRollPlaying) return;
-        document.querySelectorAll('.pr-cell.playhead').forEach(el => el.classList.remove('playhead'));
         for (const track of studioTracks) {
+          if (prevStep !== null) {
+            for (const cell of track.stepCells[prevStep]) cell.classList.remove('playhead');
+          }
           for (const cell of track.stepCells[studioStep]) cell.classList.add('playhead');
           if (track.muted) continue;
           for (let r = 0; r < prRows.length; r++) {
@@ -2619,6 +2643,7 @@
             }
           }
         }
+        prevStep = studioStep;
         studioStep = (studioStep + 1) % STEPS;
       };
       tick();

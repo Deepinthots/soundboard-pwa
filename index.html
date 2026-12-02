@@ -1112,6 +1112,27 @@ h1 {
   cursor: pointer;
   transition: background .08s;
 }
+.pr-header-cell {
+  height: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: .58rem;
+  font-weight: 600;
+  color: var(--muted);
+  border-right: 1px solid #161b19;
+  border-bottom: 1px solid var(--border);
+  background: #101413;
+  user-select: none;
+}
+.pr-header-cell.beat-start {
+  border-left: 1px solid #2a332f;
+  color: var(--text);
+}
+.pr-header-cell.measure-start,
+.pr-cell.measure-start {
+  border-left: 2px solid #486156;
+}
 .pr-cell.beat-start {
   border-left: 1px solid #2a332f;
 }
@@ -1506,8 +1527,6 @@ body.studio-open #piano-panel {
       <span id="piano-status" class="midi-status">1/8-note snap · Drag either edge of a note to resize</span>
     </div>
     <div class="midi-controls">
-      <select id="piano-sound-select" class="filter-select" aria-label="Add sound to Studio"></select>
-      <button type="button" id="studio-add-btn" class="pitch-reset">+ Add track</button>
       <label class="midi-inline-label" for="piano-bpm">
         BPM
         <input id="piano-bpm" class="effect-value-input" type="number" min="40" max="240" step="1" value="120" aria-label="Studio BPM">
