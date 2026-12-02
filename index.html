@@ -185,16 +185,30 @@ h1 {
   gap: 7px;
 }
 
-.pitch-value,
-#reverb-value,
-#echo-value,
-#volume-value {
-  font-size: .76rem;
-  font-weight: 600;
+.effect-value-input {
+  width: 54px;
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: #141917;
   color: var(--accent-light);
-  min-width: 36px;
+  font: inherit;
+  font-size: .74rem;
+  font-weight: 600;
   text-align: right;
   font-variant-numeric: tabular-nums;
+  outline: none;
+  transition: border-color .15s, background .15s;
+}
+
+.effect-value-input:hover {
+  border-color: #36453f;
+}
+
+.effect-value-input:focus {
+  border-color: var(--accent-light);
+  background: #18211d;
+  color: var(--text);
 }
 
 .pitch-reset,
@@ -257,8 +271,8 @@ h1 {
   justify-content: center;
   gap: 3px;
   width: 100%;
-  min-height: 50px;
-  padding: 9px 30px 9px 11px;
+  min-height: 48px;
+  padding: 8px 26px 8px 8px;
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -271,6 +285,13 @@ h1 {
     border-color .15s,
     box-shadow .15s,
     transform .15s;
+}
+
+.sound-card-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
 }
 
 .sound-button:hover {
@@ -289,8 +310,9 @@ h1 {
 .sound-button::after {
   content: "▶";
   position: absolute;
-  right: 10px;
-  bottom: 8px;
+  right: 9px;
+  top: 50%;
+  transform: translateY(-50%);
   color: var(--accent-light);
   font-size: 10px;
   opacity: .75;
@@ -308,11 +330,9 @@ h1 {
 }
 
 .sound-fav {
-  position: absolute;
-  top: 7px;
-  right: 8px;
-  width: 24px;
-  height: 24px;
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
   padding: 0;
   border: 0;
   border-radius: 5px;
@@ -320,6 +340,9 @@ h1 {
   color: var(--muted);
   font-size: 14px;
   line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
   opacity: .55;
   transition: opacity .15s, color .15s, background .15s;
@@ -981,7 +1004,7 @@ h1 {
           <option value="wobble">Filter: Wobble</option>
         </select>
 
-        <button id="effects-reset-all" class="effects-reset" type="button">Reset</button>
+        <button id="effects-reset-all" class="effects-reset" type="button">Reset all</button>
       </div>
 
       <div class="effects-grid">
@@ -989,8 +1012,8 @@ h1 {
           <div class="pitch-header">
             <label class="pitch-title" for="pitch-slider">Pitch</label>
             <div class="pitch-actions">
-              <output id="pitch-value" class="pitch-value" for="pitch-slider">0 st</output>
-              <button id="pitch-reset" class="pitch-reset" type="button">0</button>
+              <input id="pitch-value" class="effect-value-input" type="text" value="0 st" aria-label="Pitch value">
+              <button id="pitch-reset" class="pitch-reset" type="button">Reset</button>
             </div>
           </div>
           <input id="pitch-slider" class="pitch-slider" type="range"
@@ -1004,7 +1027,7 @@ h1 {
           <div class="reverb-header">
             <label class="reverb-title" for="volume-slider">Volume</label>
             <div class="reverb-actions">
-              <output id="volume-value" for="volume-slider">100%</output>
+              <input id="volume-value" class="effect-value-input" type="text" value="100%" aria-label="Volume value">
               <button id="volume-mute" class="pitch-reset" type="button">Mute</button>
             </div>
           </div>
@@ -1017,8 +1040,8 @@ h1 {
           <div class="reverb-header">
             <label class="reverb-title" for="reverb-slider">Reverb</label>
             <div class="reverb-actions">
-              <output id="reverb-value" for="reverb-slider">0%</output>
-              <button id="reverb-reset" class="pitch-reset" type="button">0</button>
+              <input id="reverb-value" class="effect-value-input" type="text" value="0%" aria-label="Reverb value">
+              <button id="reverb-reset" class="pitch-reset" type="button">Reset</button>
             </div>
           </div>
           <input id="reverb-slider" class="pitch-slider" type="range"
@@ -1030,8 +1053,8 @@ h1 {
           <div class="reverb-header">
             <label class="reverb-title" for="echo-slider">Echo</label>
             <div class="reverb-actions">
-              <output id="echo-value" for="echo-slider">0%</output>
-              <button id="echo-reset" class="pitch-reset" type="button">0</button>
+              <input id="echo-value" class="effect-value-input" type="text" value="0%" aria-label="Echo value">
+              <button id="echo-reset" class="pitch-reset" type="button">Reset</button>
             </div>
           </div>
           <input id="echo-slider" class="pitch-slider" type="range"

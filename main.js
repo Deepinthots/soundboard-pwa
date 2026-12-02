@@ -514,7 +514,8 @@
   function updateVolumeUI() {
     const shown = muted ? 0 : volumeLevel;
     if ($('volume-slider')) $('volume-slider').value = String(shown);
-    if ($('volume-value')) $('volume-value').textContent = `${shown}%`;
+    const volInput = $('volume-value');
+    if (volInput && document.activeElement !== volInput) volInput.value = `${shown}%`;
     if ($('volume-mute')) $('volume-mute').textContent = muted || volumeLevel === 0 ? 'Unmute' : 'Mute';
   }
 
@@ -551,7 +552,8 @@
     if (!Number.isFinite(parsed)) return;
     reverbLevel = Math.max(0, Math.min(100, Math.round(parsed)));
     if ($('reverb-slider')) $('reverb-slider').value = String(reverbLevel);
-    if ($('reverb-value')) $('reverb-value').textContent = `${reverbLevel}%`;
+    const revInput = $('reverb-value');
+    if (revInput && document.activeElement !== revInput) revInput.value = `${reverbLevel}%`;
     for (const inst of activeInstances) {
       if (inst.routing) applyReverbLevel(inst.routing);
     }
@@ -564,7 +566,8 @@
     if (!Number.isFinite(parsed)) return;
     echoLevel = Math.max(0, Math.min(100, Math.round(parsed)));
     if ($('echo-slider')) $('echo-slider').value = String(echoLevel);
-    if ($('echo-value')) $('echo-value').textContent = `${echoLevel}%`;
+    const echoInput = $('echo-value');
+    if (echoInput && document.activeElement !== echoInput) echoInput.value = `${echoLevel}%`;
     for (const inst of activeInstances) {
       if (inst.routing) applyEchoLevel(inst.routing);
     }
@@ -767,16 +770,16 @@
 
     const display = $('pitch-value');
 
-    if (display) {
+    if (display && document.activeElement !== display) {
       if (mode === 'pitch') {
         const semitones =
           semitonesFromPosition(position);
 
-        display.textContent =
+        display.value =
           `${semitones > 0 ? '+' : ''}${semitones} st`;
 
       } else {
-        display.textContent =
+        display.value =
           `${rateFromPosition(position).toFixed(2)}×`;
       }
     }
@@ -1258,12 +1261,16 @@
         toggleFavorite(sound.name);
       });
 
+      const row = document.createElement('div');
+      row.className = 'sound-card-row';
+
       const name = document.createElement('div');
 
       name.className = 'sound-name';
       name.textContent = sound.name;
 
-      button.append(favBtn, name);
+      row.append(favBtn, name);
+      button.append(row);
 
       if (sound.artist && sound.artist !== 'Office') {
         const artist = document.createElement('div');
@@ -1524,6 +1531,60 @@
       'input',
       render
     );
+
+    const bindEffectInput = (id, commit, format) => {
+      const input = $(id);
+      if (!input) return;
+      input.addEventListener('focus', () => input.select());
+      input.addEventListener('keydown', event => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          commit(input.value);
+          input.value = format();
+          input.blur();
+        } else if (event.key === 'Escape') {
+          event.preventDefault();
+          input.value = format();
+          input.blur();
+        }
+      });
+      input.addEventListener('blur', () => {
+        commit(input.value);
+        input.value = format();
+      });
+    };
+
+    bindEffectInput('pitch-value', raw => {
+      const num = parseFloat(String(raw).replace(/[^\d.+-]/g, ''));
+      if (!Number.isFinite(num)) return;
+      if (mode === 'pitch') {
+        const st = Math.max(-12, Math.min(12, Math.round(num)));
+        setPosition(Math.round((st * 100) / 12));
+      } else {
+        const rate = Math.max(0.25, Math.min(3, num));
+        const pos = rate <= 1
+          ? ((rate - 1) / 0.75) * 100
+          : ((rate - 1) / 2) * 100;
+        setPosition(pos);
+      }
+    }, () => mode === 'pitch'
+      ? `${semitonesFromPosition(position) > 0 ? '+' : ''}${semitonesFromPosition(position)} st`
+      : `${rateFromPosition(position).toFixed(2)}×`);
+
+    bindEffectInput('volume-value', raw => {
+      const num = parseFloat(String(raw).replace(/[^\d.+-]/g, ''));
+      if (Number.isFinite(num)) setVolume(num);
+    }, () => `${muted ? 0 : volumeLevel}%`);
+
+    bindEffectInput('reverb-value', raw => {
+      const num = parseFloat(String(raw).replace(/[^\d.+-]/g, ''));
+      if (Number.isFinite(num)) setReverb(num);
+    }, () => `${reverbLevel}%`);
+
+    bindEffectInput('echo-value', raw => {
+      const num = parseFloat(String(raw).replace(/[^\d.+-]/g, ''));
+      if (Number.isFinite(num)) setEcho(num);
+    }, () => `${echoLevel}%`);
 
     $('pitch-slider')?.addEventListener(
       'input',
