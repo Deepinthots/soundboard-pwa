@@ -946,9 +946,13 @@
     if (stopBtn) stopBtn.disabled = resetStep;
   }
 
+  let midiSchedulerTimer = null;
+
   function stopMidi() {
     midiPlaying = false;
     stopPianoRoll();
+    clearInterval(midiSchedulerTimer);
+    midiSchedulerTimer = null;
     clearTimeout(midiEndTimer);
     midiEndTimer = null;
     for (const node of [...activeMidiNodes]) {
@@ -1905,79 +1909,115 @@
         }
 
         rawNotes.sort((a, b) => a.time - b.time);
-        const notes = rawNotes.slice(0, 2500);
+
+        // Collapse simultaneous chord notes (within 25ms) to the highest melody note
+        // so soundboard clips stay clear and recognizable instead of garbled mud.
+        const notes = [];
+        for (const n of rawNotes) {
+          const prev = notes[notes.length - 1];
+          if (prev && Math.abs(n.time - prev.time) < 0.025) {
+            if (n.midi > prev.midi) notes[notes.length - 1] = n;
+          } else {
+            notes.push(n);
+          }
+        }
+
+        // Auto-center pitch around the track's median note (snapped to octaves)
+        const sortedMidis = notes.map(n => n.midi).sort((a, b) => a - b);
+        const medianMidi = sortedMidis[Math.floor(sortedMidis.length / 2)] || 60;
+        const autoOctaveShift = Math.round((medianMidi - 60) / 12) * 12;
+
         const speed = Number($('midi-tempo')?.value) || 1;
         const octaveOffset = Number($('midi-octave')?.value) || 0;
-        const baseMidi = 60; // C4
+        const baseMidi = 60 + autoOctaveShift;
 
         const limiter = context.createDynamicsCompressor();
         limiter.threshold.value = -10;
         limiter.ratio.value = 12;
         midiMasterGain = context.createGain();
-        midiMasterGain.gain.value = 0.65 * effectiveVolume();
+        midiMasterGain.gain.value = 0.7 * effectiveVolume();
         midiMasterGain.connect(limiter);
         limiter.connect(context.destination);
 
-        const startAt = context.currentTime + 0.06;
+        const startAt = context.currentTime + 0.08;
         const MAX_NOTE_DURATION = 0.65;
-        const MAX_POLYPHONY = 4;
-        const activeEndTimes = [];
-        let scheduledCount = 0;
-        let maxEnd = 0;
+        let noteIdx = 0;
+        let prevStop = null;
 
-        for (const note of notes) {
-          const when = startAt + note.time / speed;
-          // Drop expired voices and cap simultaneous voices to avoid chaotic mud.
-          for (let i = activeEndTimes.length - 1; i >= 0; i--) {
-            if (activeEndTimes[i] <= when) activeEndTimes.splice(i, 1);
+        const scheduleWindow = () => {
+          if (!midiPlaying) return;
+          const horizon = context.currentTime + 0.9;
+          while (noteIdx < notes.length) {
+            const note = notes[noteIdx];
+            const when = startAt + note.time / speed;
+            if (when > horizon) break;
+            noteIdx++;
+
+            // Cap duration so it ends cleanly before the next note starts
+            const nextNote = notes[noteIdx];
+            const gapToNext = nextNote ? Math.max(0.05, (nextNote.time - note.time) / speed - 0.015) : MAX_NOTE_DURATION;
+            const dur = Math.max(0.05, Math.min(note.duration / speed, buffer.duration, MAX_NOTE_DURATION, gapToNext));
+
+            if (prevStop) prevStop(when);
+
+            const semitones = note.midi - baseMidi + octaveOffset * 12;
+            const rate = Math.max(0.25, Math.min(4, Math.pow(2, semitones / 12)));
+
+            const src = context.createBufferSource();
+            src.buffer = buffer;
+            src.playbackRate.value = rate;
+
+            const env = context.createGain();
+            const vel = Math.max(0.2, Math.min(1, note.velocity || 0.85));
+            env.gain.setValueAtTime(0.001, when);
+            env.gain.linearRampToValueAtTime(vel, when + 0.008);
+            env.gain.setValueAtTime(vel, when + Math.max(0.01, dur - 0.03));
+            env.gain.exponentialRampToValueAtTime(0.001, when + dur + 0.015);
+
+            src.connect(env);
+            env.connect(midiMasterGain);
+            src.start(when);
+            src.stop(when + dur + 0.025);
+            activeMidiNodes.add(src);
+            src.onended = () => {
+              activeMidiNodes.delete(src);
+              try { env.disconnect(); } catch (_) {}
+            };
+
+            prevStop = (cutAt) => {
+              if (cutAt < when + dur) {
+                env.gain.cancelScheduledValues(cutAt);
+                env.gain.setValueAtTime(vel, cutAt);
+                env.gain.exponentialRampToValueAtTime(0.001, cutAt + 0.02);
+                try { src.stop(cutAt + 0.025); } catch (_) {}
+              }
+            };
           }
-          if (activeEndTimes.length >= MAX_POLYPHONY) continue;
 
-          const dur = Math.max(0.06, Math.min(note.duration / speed, buffer.duration, MAX_NOTE_DURATION));
-          activeEndTimes.push(when + dur);
-          scheduledCount++;
-
-          const semitones = note.midi - baseMidi + octaveOffset * 12;
-          const rate = Math.max(0.125, Math.min(8, Math.pow(2, semitones / 12)));
-
-          const src = context.createBufferSource();
-          src.buffer = buffer;
-          src.playbackRate.value = rate;
-
-          const env = context.createGain();
-          const vel = Math.max(0.15, Math.min(1, note.velocity || 0.8));
-          env.gain.setValueAtTime(0.001, when);
-          env.gain.linearRampToValueAtTime(vel, when + 0.008);
-          env.gain.setValueAtTime(vel, when + Math.max(0.01, dur - 0.035));
-          env.gain.exponentialRampToValueAtTime(0.001, when + dur + 0.02);
-
-          src.connect(env);
-          env.connect(midiMasterGain);
-          src.start(when);
-          src.stop(when + dur + 0.03);
-          activeMidiNodes.add(src);
-          src.onended = () => {
-            activeMidiNodes.delete(src);
-            try { env.disconnect(); } catch (_) {}
-          };
-
-          maxEnd = Math.max(maxEnd, note.time / speed + dur + 0.05);
-        }
+          if (noteIdx >= notes.length) {
+            clearInterval(midiSchedulerTimer);
+            midiSchedulerTimer = null;
+          }
+        };
 
         midiPlaying = true;
         if (playBtn) {
           playBtn.disabled = false;
           playBtn.textContent = '■ Stop Song';
         }
-        const longNote = buffer.duration > 2.5 ? ' (capped at 0.65s/note)' : '';
-        if (statusEl) statusEl.textContent = `Playing ${scheduledCount} notes with "${sound.name}"${longNote}`;
+        const lastNote = notes[notes.length - 1];
+        const totalSec = (lastNote.time + Math.min(lastNote.duration, MAX_NOTE_DURATION)) / speed;
+        if (statusEl) statusEl.textContent = `Playing ${notes.length} notes (${Math.round(totalSec)}s) with "${sound.name}"`;
         setPlaybackLabel(`🎹 ${sound.name}`);
+
+        scheduleWindow();
+        midiSchedulerTimer = setInterval(scheduleWindow, 200);
 
         midiEndTimer = setTimeout(() => {
           stopMidi();
           if (statusEl) statusEl.textContent = `Finished (${notes.length} notes)`;
           updatePlayingUI();
-        }, maxEnd * 1000 + 100);
+        }, totalSec * 1000 + 250);
       } catch (error) {
         console.error('MIDI playback error:', error);
         stopMidi();
@@ -2017,6 +2057,7 @@
           allOpt.value = 'all';
           allOpt.textContent = 'All tracks';
           trackSelect.appendChild(allOpt);
+          let defaultTrack = 'all';
           parsedMidi.tracks.forEach((track, idx) => {
             if (!track.notes || track.notes.length === 0) return;
             const opt = document.createElement('option');
@@ -2024,7 +2065,11 @@
             const label = track.name || track.instrument?.name || `Track ${idx + 1}`;
             opt.textContent = `${label} (${track.notes.length} notes)`;
             trackSelect.appendChild(opt);
+            if (defaultTrack === 'all' && track.channel !== 9) {
+              defaultTrack = String(idx);
+            }
           });
+          trackSelect.value = defaultTrack;
           trackSelect.disabled = false;
         }
         const totalNotes = parsedMidi.tracks.reduce((sum, t) => sum + t.notes.length, 0);
