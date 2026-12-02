@@ -628,7 +628,7 @@
   }
 
   function setVoiceFilter(value) {
-    if (!['off', 'wobble', 'chorus', 'underwater', 'tremolo', 'alien'].includes(value)) return;
+    if (!['off', 'wobble', 'chorus', 'underwater', 'tremolo', '8bit', 'demon', 'funky'].includes(value)) return;
     voiceFilter = value;
     if ($('voice-filter')) $('voice-filter').value = value;
     // Rebuild the routing at the next play; avoids unsafe graph rewiring.
@@ -678,7 +678,9 @@
     const context = Tone.getContext().rawContext;
     const nodes = [];
     const oscillators = [];
+    const disposables = [];
     const node = (value) => { nodes.push(value); return value; };
+    const toneNode = (value) => { disposables.push(value); return value; };
     const source = node(providedSource || context.createMediaElementSource(audio));
     let input = source;
 
@@ -769,61 +771,52 @@
       lfo.start(); oscillators.push(lfo);
       connect(input, tremGain);
       input = tremGain;
-    } else if (voiceFilter === 'alien') {
+    } else if (voiceFilter === '8bit' && Tone.BitCrusher) {
+      const crusher = toneNode(new Tone.BitCrusher(4));
+      const lp = node(context.createBiquadFilter());
+      lp.type = 'lowpass';
+      lp.frequency.value = 5200;
+      connect(input, crusher);
+      connect(crusher, lp);
+      input = lp;
+    } else if (voiceFilter === 'demon' && Tone.PitchShift) {
       const mix = node(context.createGain());
       const clean = node(context.createGain());
-      clean.gain.value = 0.22;
-      connect(input, clean); clean.connect(mix);
+      clean.gain.value = 0.55;
+      connect(input, clean);
+      clean.connect(mix);
 
-      // True ring modulation: multiply signal by a warbling 55 Hz carrier.
-      const ring = node(context.createGain());
-      ring.gain.value = 0;
-      const carrier = context.createOscillator();
-      carrier.type = 'sine';
-      carrier.frequency.value = 55;
-      const modLfo = context.createOscillator();
-      modLfo.type = 'sine';
-      modLfo.frequency.value = 2.1;
-      const modDepth = node(context.createGain());
-      modDepth.gain.value = 16;
-      modLfo.connect(modDepth);
-      modDepth.connect(carrier.frequency);
-      carrier.connect(ring.gain);
-      carrier.start(); oscillators.push(carrier);
-      modLfo.start(); oscillators.push(modLfo);
+      const octDown = toneNode(new Tone.PitchShift({ pitch: -12, wet: 1 }));
+      const octGain = node(context.createGain());
+      octGain.gain.value = 0.85;
+      connect(input, octDown);
+      connect(octDown, octGain);
+      octGain.connect(mix);
 
-      const ringWet = node(context.createGain());
-      ringWet.gain.value = 0.85;
-      connect(input, ring);
-      ring.connect(ringWet);
-      ringWet.connect(mix);
+      const fifthDown = toneNode(new Tone.PitchShift({ pitch: -7, wet: 1 }));
+      const fifthGain = node(context.createGain());
+      fifthGain.gain.value = 0.4;
+      connect(input, fifthDown);
+      connect(fifthDown, fifthGain);
+      fifthGain.connect(mix);
 
-      // Swept metallic comb resonance + cosmic slapback
-      const comb = node(context.createDelay(0.1));
-      comb.delayTime.value = 0.014;
-      const combFb = node(context.createGain());
-      combFb.gain.value = 0.55;
-      const combWet = node(context.createGain());
-      combWet.gain.value = 0.4;
-      ring.connect(comb);
-      comb.connect(combFb);
-      combFb.connect(comb);
-      comb.connect(combWet);
-      combWet.connect(mix);
-
-      const spaceDelay = node(context.createDelay(0.5));
-      spaceDelay.delayTime.value = 0.14;
-      const spaceFb = node(context.createGain());
-      spaceFb.gain.value = 0.42;
-      const spaceWet = node(context.createGain());
-      spaceWet.gain.value = 0.45;
-      ring.connect(spaceDelay);
-      spaceDelay.connect(spaceFb);
-      spaceFb.connect(spaceDelay);
-      spaceDelay.connect(spaceWet);
-      spaceWet.connect(mix);
-
-      input = mix;
+      const lowBoost = node(context.createBiquadFilter());
+      lowBoost.type = 'lowshelf';
+      lowBoost.frequency.value = 180;
+      lowBoost.gain.value = 6;
+      mix.connect(lowBoost);
+      input = lowBoost;
+    } else if (voiceFilter === 'funky' && Tone.AutoWah) {
+      const wah = toneNode(new Tone.AutoWah({
+        baseFrequency: 180,
+        octaves: 5,
+        sensitivity: -18,
+        Q: 4,
+        gain: 3,
+        follower: 0.12
+      }));
+      connect(input, wah);
+      input = wah;
     }
 
     const dry = node(context.createGain());
@@ -865,6 +858,9 @@
         for (const lfo of oscillators) {
           try { lfo.stop(); } catch (_) {}
           try { lfo.disconnect(); } catch (_) {}
+        }
+        for (const item of disposables) {
+          try { item.dispose(); } catch (_) {}
         }
         for (const item of nodes) {
           try { item.disconnect(); } catch (_) {}
