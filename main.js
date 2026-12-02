@@ -1823,10 +1823,11 @@
       let startSample = 0;
       const len = buffer.length;
       const chCount = buffer.numberOfChannels;
+      const channels = Array.from({ length: chCount }, (_, c) => buffer.getChannelData(c));
       for (let i = 0; i < len; i++) {
         let loud = false;
         for (let c = 0; c < chCount; c++) {
-          if (Math.abs(buffer.getChannelData(c)[i]) > threshold) {
+          if (Math.abs(channels[c][i]) > threshold) {
             loud = true;
             break;
           }
@@ -1840,7 +1841,7 @@
       const newLen = Math.max(1, len - startSample);
       const trimmed = context.createBuffer(chCount, newLen, buffer.sampleRate);
       for (let c = 0; c < chCount; c++) {
-        trimmed.copyToChannel(buffer.getChannelData(c).subarray(startSample), c);
+        trimmed.copyToChannel(channels[c].subarray(startSample), c);
       }
       return trimmed;
     };
@@ -2481,10 +2482,12 @@
       studioTracks.push(track);
       studioTracksEl.appendChild(card);
 
-      // Pre-decode sound for zero-latency playback
+      // Pre-decode sound after drop event finishes
       const sObj = sounds.find(s => s.name === soundName);
       if (sObj && window.Tone && Tone.getContext) {
-        getMidiSoundBuffer(sObj, Tone.getContext().rawContext).catch(() => {});
+        setTimeout(() => {
+          getMidiSoundBuffer(sObj, Tone.getContext().rawContext).catch(() => {});
+        }, 0);
       }
       return track;
     };
