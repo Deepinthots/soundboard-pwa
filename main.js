@@ -628,7 +628,7 @@
   }
 
   function setVoiceFilter(value) {
-    if (!['off', 'wobble', 'chorus', 'underwater', 'tremolo', '8bit', 'demon', 'funky'].includes(value)) return;
+    if (!['off', 'wobble', 'chorus', 'underwater', 'tremolo', 'demon', 'funky'].includes(value)) return;
     voiceFilter = value;
     if ($('voice-filter')) $('voice-filter').value = value;
     // Rebuild the routing at the next play; avoids unsafe graph rewiring.
@@ -771,14 +771,6 @@
       lfo.start(); oscillators.push(lfo);
       connect(input, tremGain);
       input = tremGain;
-    } else if (voiceFilter === '8bit' && Tone.BitCrusher) {
-      const crusher = toneNode(new Tone.BitCrusher(4));
-      const lp = node(context.createBiquadFilter());
-      lp.type = 'lowpass';
-      lp.frequency.value = 5200;
-      connect(input, crusher);
-      connect(crusher, lp);
-      input = lp;
     } else if (voiceFilter === 'demon' && Tone.PitchShift) {
       const mix = node(context.createGain());
       const clean = node(context.createGain());
