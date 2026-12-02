@@ -772,48 +772,54 @@
     } else if (voiceFilter === 'alien') {
       const mix = node(context.createGain());
       const clean = node(context.createGain());
-      clean.gain.value = 0.38;
+      clean.gain.value = 0.22;
       connect(input, clean); clean.connect(mix);
 
-      const ap1 = node(context.createBiquadFilter());
-      const ap2 = node(context.createBiquadFilter());
-      const ap3 = node(context.createBiquadFilter());
-      const ap4 = node(context.createBiquadFilter());
-      [ap1, ap2, ap3, ap4].forEach((ap, idx) => {
-        ap.type = 'allpass';
-        ap.Q.value = 5.5;
-        ap.frequency.value = [320, 720, 1450, 2600][idx];
-      });
-      const lfo = context.createOscillator();
-      lfo.type = 'sine';
-      lfo.frequency.value = 1.1;
-      const depth = node(context.createGain());
-      depth.gain.value = 420;
-      lfo.connect(depth);
-      depth.connect(ap1.frequency);
-      depth.connect(ap2.frequency);
-      depth.connect(ap3.frequency);
-      depth.connect(ap4.frequency);
-      lfo.start(); oscillators.push(lfo);
+      // True ring modulation: multiply signal by a warbling 55 Hz carrier.
+      const ring = node(context.createGain());
+      ring.gain.value = 0;
+      const carrier = context.createOscillator();
+      carrier.type = 'sine';
+      carrier.frequency.value = 55;
+      const modLfo = context.createOscillator();
+      modLfo.type = 'sine';
+      modLfo.frequency.value = 2.1;
+      const modDepth = node(context.createGain());
+      modDepth.gain.value = 16;
+      modLfo.connect(modDepth);
+      modDepth.connect(carrier.frequency);
+      carrier.connect(ring.gain);
+      carrier.start(); oscillators.push(carrier);
+      modLfo.start(); oscillators.push(modLfo);
 
-      const wet = node(context.createGain());
-      wet.gain.value = 0.65;
-      connect(input, ap1);
-      ap1.connect(ap2);
-      ap2.connect(ap3);
-      ap3.connect(ap4);
-      ap4.connect(wet);
-      wet.connect(mix);
+      const ringWet = node(context.createGain());
+      ringWet.gain.value = 0.85;
+      connect(input, ring);
+      ring.connect(ringWet);
+      ringWet.connect(mix);
+
+      // Swept metallic comb resonance + cosmic slapback
+      const comb = node(context.createDelay(0.1));
+      comb.delayTime.value = 0.014;
+      const combFb = node(context.createGain());
+      combFb.gain.value = 0.55;
+      const combWet = node(context.createGain());
+      combWet.gain.value = 0.4;
+      ring.connect(comb);
+      comb.connect(combFb);
+      combFb.connect(comb);
+      comb.connect(combWet);
+      combWet.connect(mix);
 
       const spaceDelay = node(context.createDelay(0.5));
-      spaceDelay.delayTime.value = 0.065;
-      const spaceFeedback = node(context.createGain());
-      spaceFeedback.gain.value = 0.35;
+      spaceDelay.delayTime.value = 0.14;
+      const spaceFb = node(context.createGain());
+      spaceFb.gain.value = 0.42;
       const spaceWet = node(context.createGain());
-      spaceWet.gain.value = 0.32;
-      ap4.connect(spaceDelay);
-      spaceDelay.connect(spaceFeedback);
-      spaceFeedback.connect(spaceDelay);
+      spaceWet.gain.value = 0.45;
+      ring.connect(spaceDelay);
+      spaceDelay.connect(spaceFb);
+      spaceFb.connect(spaceDelay);
       spaceDelay.connect(spaceWet);
       spaceWet.connect(mix);
 
