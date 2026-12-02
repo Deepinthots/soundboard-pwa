@@ -1407,19 +1407,21 @@
     renderNumpad();
     renderStats();
 
-    const midiSoundSelect = $('midi-sound-select');
-    if (midiSoundSelect && sounds.length > 0) {
-      const prev = midiSoundSelect.value;
-      if (midiSoundSelect.options.length !== sounds.length) {
-        midiSoundSelect.replaceChildren();
-        for (const s of sounds) {
-          const opt = document.createElement('option');
-          opt.value = s.name;
-          opt.textContent = s.name;
-          midiSoundSelect.appendChild(opt);
-        }
-        if (prev && sounds.some(s => s.name === prev)) {
-          midiSoundSelect.value = prev;
+    for (const selectId of ['midi-sound-select', 'piano-sound-select']) {
+      const sel = $(selectId);
+      if (sel && sounds.length > 0) {
+        const prev = sel.value;
+        if (sel.options.length !== sounds.length) {
+          sel.replaceChildren();
+          for (const s of sounds) {
+            const opt = document.createElement('option');
+            opt.value = s.name;
+            opt.textContent = s.name;
+            sel.appendChild(opt);
+          }
+          if (prev && sounds.some(s => s.name === prev)) {
+            sel.value = prev;
+          }
         }
       }
     }
@@ -2001,6 +2003,116 @@
     });
 
     $('midi-play-btn')?.addEventListener('click', playMidiSong);
+
+    $('piano-toggle-btn')?.addEventListener('click', () => {
+      const panel = $('piano-panel');
+      const btn = $('piano-toggle-btn');
+      if (!panel) return;
+      panel.hidden = !panel.hidden;
+      if (btn) {
+        btn.classList.toggle('selected', !panel.hidden);
+        btn.setAttribute('aria-pressed', String(!panel.hidden));
+      }
+    });
+
+    const pianoKeyboard = $('piano-keyboard');
+    if (pianoKeyboard) {
+      const whiteNotes = [
+        { name: 'C4', midi: 60 }, { name: 'D4', midi: 62 }, { name: 'E4', midi: 64 },
+        { name: 'F4', midi: 65 }, { name: 'G4', midi: 67 }, { name: 'A4', midi: 69 }, { name: 'B4', midi: 71 },
+        { name: 'C5', midi: 72 }, { name: 'D5', midi: 74 }, { name: 'E5', midi: 76 },
+        { name: 'F5', midi: 77 }, { name: 'G5', midi: 79 }, { name: 'A5', midi: 81 }, { name: 'B5', midi: 83 }
+      ];
+      const blackNotes = [
+        { name: 'C#', midi: 61, afterWhite: 0 }, { name: 'D#', midi: 63, afterWhite: 1 },
+        { name: 'F#', midi: 66, afterWhite: 3 }, { name: 'G#', midi: 68, afterWhite: 4 }, { name: 'A#', midi: 70, afterWhite: 5 },
+        { name: 'C#', midi: 73, afterWhite: 7 }, { name: 'D#', midi: 75, afterWhite: 8 },
+        { name: 'F#', midi: 78, afterWhite: 10 }, { name: 'G#', midi: 80, afterWhite: 11 }, { name: 'A#', midi: 82, afterWhite: 12 }
+      ];
+
+      const triggerPianoKey = async (midi, btn) => {
+        const soundName = $('piano-sound-select')?.value;
+        const sound = sounds.find(s => s.name === soundName) || sounds[0];
+        if (!sound || !window.Tone || !Tone.getContext) return;
+        btn.classList.add('active');
+        let released = false;
+        let stopVoice = null;
+        const release = () => {
+          if (released) return;
+          released = true;
+          btn.classList.remove('active');
+          if (stopVoice) stopVoice();
+        };
+        btn.addEventListener('pointerup', release, { once: true });
+        btn.addEventListener('pointerleave', release, { once: true });
+        btn.addEventListener('pointercancel', release, { once: true });
+
+        try {
+          await Tone.start();
+          const context = Tone.getContext().rawContext;
+          const buffer = await getMidiSoundBuffer(sound, context);
+          if (released) return;
+          const octaveShift = Number($('piano-octave')?.value) || 0;
+          const semitones = midi - 60 + octaveShift * 12;
+          const rate = Math.max(0.125, Math.min(8, Math.pow(2, semitones / 12)));
+
+          const src = context.createBufferSource();
+          src.buffer = buffer;
+          src.playbackRate.value = rate;
+          const env = context.createGain();
+          const now = context.currentTime;
+          const vol = Math.max(0.001, 0.75 * effectiveVolume());
+          env.gain.setValueAtTime(0.001, now);
+          env.gain.linearRampToValueAtTime(vol, now + 0.01);
+          src.connect(env);
+          env.connect(context.destination);
+          src.start(now);
+          const maxDur = Math.min(buffer.duration, 0.85);
+          src.stop(now + maxDur + 0.08);
+          activeMidiNodes.add(src);
+          src.onended = () => {
+            activeMidiNodes.delete(src);
+            try { env.disconnect(); } catch (_) {}
+          };
+          stopVoice = () => {
+            const t = context.currentTime;
+            env.gain.cancelScheduledValues(t);
+            env.gain.setValueAtTime(Math.max(0.001, env.gain.value), t);
+            env.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
+            try { src.stop(t + 0.09); } catch (_) {}
+          };
+        } catch (error) {
+          console.warn('Piano note error:', error);
+        }
+      };
+
+      for (const note of whiteNotes) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'piano-white';
+        btn.textContent = note.name;
+        btn.setAttribute('aria-label', note.name);
+        btn.addEventListener('pointerdown', event => {
+          event.preventDefault();
+          triggerPianoKey(note.midi, btn);
+        });
+        pianoKeyboard.appendChild(btn);
+      }
+
+      for (const note of blackNotes) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'piano-black';
+        btn.textContent = note.name;
+        btn.setAttribute('aria-label', note.name);
+        btn.style.left = `calc((${note.afterWhite} + 0.68) * 100% / 14)`;
+        btn.addEventListener('pointerdown', event => {
+          event.preventDefault();
+          triggerPianoKey(note.midi, btn);
+        });
+        pianoKeyboard.appendChild(btn);
+      }
+    }
 
     $('search-input')?.addEventListener(
       'input',

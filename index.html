@@ -1046,6 +1046,66 @@ h1 {
   opacity: .45;
   cursor: default;
 }
+
+.piano-keyboard {
+  position: relative;
+  display: flex;
+  height: 92px;
+  max-width: 680px;
+  margin-top: 10px;
+  user-select: none;
+  touch-action: none;
+}
+.piano-white {
+  flex: 1;
+  height: 100%;
+  background: #e9eeec;
+  border: 1px solid #26302c;
+  border-radius: 0 0 6px 6px;
+  color: #4a5751;
+  font: inherit;
+  font-size: .62rem;
+  font-weight: 600;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 5px;
+  cursor: pointer;
+  transition: background .06s;
+}
+.piano-white:hover {
+  background: #d5e5de;
+}
+.piano-white.active {
+  background: var(--accent-light);
+  color: #080a09;
+}
+.piano-black {
+  position: absolute;
+  top: 0;
+  width: calc(100% / 14 * 0.64);
+  height: 58%;
+  background: #141917;
+  border: 1px solid #2e3a35;
+  border-radius: 0 0 5px 5px;
+  color: var(--muted);
+  font: inherit;
+  font-size: .56rem;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 4px;
+  z-index: 2;
+  cursor: pointer;
+  transition: background .06s;
+}
+.piano-black:hover {
+  background: #23332c;
+}
+.piano-black.active {
+  background: var(--accent);
+  color: var(--text);
+}
 </style>
 
 <!-- Tone.js for pitch shifting without changing speed -->
@@ -1268,9 +1328,29 @@ h1 {
         <option value="favorites">Sort: Favorites First</option>
       </select>
       <button type="button" id="random-sound-btn" class="toolbar-btn" title="Play a random sound">🎲 Random</button>
-      <button type="button" id="midi-toggle-btn" class="toolbar-btn" aria-pressed="false" title="Play a MIDI song using any sound on the board">🎹 Song Maker</button>
+      <button type="button" id="piano-toggle-btn" class="toolbar-btn" aria-pressed="false" title="Play any sound as a 2-octave piano">🎹 Piano</button>
+      <button type="button" id="midi-toggle-btn" class="toolbar-btn" aria-pressed="false" title="Play a MIDI song using any sound on the board">🎼 Song Maker</button>
     </div>
   </div>
+
+  <section id="piano-panel" class="midi-panel" hidden aria-label="Piano Roll">
+    <div class="midi-panel-header">
+      <h2>Piano Roll</h2>
+      <span id="piano-status" class="midi-status">Click keys to play any sound pitched to the notes</span>
+    </div>
+    <div class="midi-controls">
+      <select id="piano-sound-select" class="filter-select" aria-label="Piano sound"></select>
+      <label class="midi-inline-label" for="piano-octave">
+        Octave
+        <select id="piano-octave" class="filter-select" aria-label="Piano octave shift">
+          <option value="-1">-1</option>
+          <option value="0" selected>0</option>
+          <option value="1">+1</option>
+        </select>
+      </label>
+    </div>
+    <div id="piano-keyboard" class="piano-keyboard" role="group" aria-label="2-octave piano keyboard"></div>
+  </section>
 
   <section id="midi-panel" class="midi-panel" hidden aria-label="MIDI Song Maker">
     <div class="midi-panel-header">
