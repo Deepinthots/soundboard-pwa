@@ -39,41 +39,51 @@ body {
 main {
   max-width: 1600px;
   margin: auto;
-  padding: 28px 12px 40px;
-  min-height: calc(100vh - 70px);
+  padding: 16px 14px 30px;
+  min-height: calc(100vh - 60px);
 }
 
 .header {
-  margin-bottom: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
 }
 
 h1 {
-  margin: 0 0 5px;
-  font-size: clamp(1.65rem, 3vw, 2.2rem);
+  margin: 0;
+  font-size: clamp(1.25rem, 2.2vw, 1.55rem);
   font-weight: 650;
-  letter-spacing: -.7px;
+  letter-spacing: -.5px;
 }
 
 .subtitle {
   margin: 0;
   color: var(--muted);
-  font-size: .85rem;
+  font-size: .76rem;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-variant-numeric: tabular-nums;
 }
 
 .controls {
-  margin-bottom: 16px;
+  margin-bottom: 12px;
 }
 
 .search-input {
   width: 100%;
-  padding: 12px 14px;
+  padding: 9px 13px;
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: 8px;
   background: var(--panel);
   color: var(--text);
   font: inherit;
-  font-size: .9rem;
+  font-size: .86rem;
   outline: none;
+  transition: border-color .15s, box-shadow .15s;
 }
 
 .search-input::placeholder {
@@ -85,105 +95,133 @@ h1 {
   box-shadow: 0 0 0 3px rgba(94,156,135,.12);
 }
 
-.tip {
-  margin: 9px 0 0;
-  color: var(--muted);
-  font-size: .75rem;
-}
-
-/* Pitch controls */
+/* Pitch & Effects controls */
 
 .pitch-panel {
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 9px;
-  padding: 14px 16px;
-  margin: 16px 0 0;
+  padding: 11px 13px;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.effects-topbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .mode-row {
   display: flex;
-  gap: 8px;
-  margin-bottom: 15px;
+  flex: 1 1 200px;
+  background: #0c0f0e;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 2px;
+  gap: 2px;
 }
 
 .mode-button {
   flex: 1;
-  padding: 10px 12px;
-  border-radius: 7px;
-  border: 1px solid var(--border);
+  padding: 6px 10px;
+  border-radius: 5px;
+  border: 0;
   color: var(--muted);
-  background: #191e1b;
+  background: transparent;
   font: inherit;
-  font-size: .82rem;
+  font-size: .76rem;
+  font-weight: 500;
   cursor: pointer;
+  transition: background .15s, color .15s;
 }
 
 .mode-button.selected {
-  border-color: var(--accent);
   background: #203328;
   color: var(--text);
 }
 
-.mode-button:hover {
-  border-color: var(--accent-light);
+.mode-button:hover:not(.selected) {
+  color: var(--text);
 }
 
-.pitch-header {
+.effects-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+}
+
+.effect-cell {
+  background: #0d100f;
+  border: 1px solid #1d2321;
+  border-radius: 7px;
+  padding: 8px 10px;
+}
+
+.pitch-header,
+.reverb-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 14px;
-  margin-bottom: 14px;
+  gap: 8px;
+  margin-bottom: 6px;
 }
 
-.pitch-title {
-  font-size: .88rem;
+.pitch-title,
+.reverb-title {
+  font-size: .78rem;
   font-weight: 600;
+  color: var(--text);
 }
 
-.pitch-title::before {
-  content: "♫";
-  color: var(--accent-light);
-  margin-right: 9px;
-}
-
-.pitch-actions {
+.pitch-actions,
+.reverb-actions {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 7px;
 }
 
-.pitch-value {
-  font-size: .9rem;
+.pitch-value,
+#reverb-value,
+#echo-value,
+#volume-value {
+  font-size: .76rem;
   font-weight: 600;
-  min-width: 56px;
+  color: var(--accent-light);
+  min-width: 36px;
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
 
 .pitch-reset,
 .update-later {
-  background: #1c2420;
+  background: #181f1c;
   border: 1px solid var(--border);
-  border-radius: 7px;
-  color: var(--text);
-  padding: 7px 13px;
+  border-radius: 5px;
+  color: var(--muted);
+  padding: 3px 7px;
   font: inherit;
-  font-size: .8rem;
+  font-size: .7rem;
   cursor: pointer;
+  transition: border-color .15s, color .15s, background .15s;
 }
 
 .pitch-reset:hover,
 .update-later:hover {
   background: var(--hover);
   border-color: var(--accent-light);
+  color: var(--text);
 }
 
 .pitch-slider {
   display: block;
   width: 100%;
   margin: 0;
+  height: 4px;
   accent-color: var(--accent-light);
   cursor: pointer;
 }
@@ -191,10 +229,16 @@ h1 {
 .pitch-labels {
   display: flex;
   justify-content: space-between;
-  gap: 8px;
-  margin-top: 10px;
+  gap: 6px;
+  margin-top: 5px;
   color: var(--muted);
-  font-size: .72rem;
+  font-size: .64rem;
+}
+
+@media (max-width: 560px) {
+  .effects-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* Sound buttons */
@@ -202,22 +246,22 @@ h1 {
 .sounds-container {
   display: grid;
   grid-template-columns:
-    repeat(auto-fill, minmax(min(190px,100%),1fr));
-  gap: 8px;
+    repeat(auto-fill, minmax(min(175px,100%),1fr));
+  gap: 7px;
 }
 
 .sound-button {
   position: relative;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  gap: 8px;
+  justify-content: center;
+  gap: 3px;
   width: 100%;
-  min-height: 72px;
-  padding: 12px 35px 12px 12px;
+  min-height: 50px;
+  padding: 9px 30px 9px 11px;
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: 8px;
   color: var(--text);
   text-align: left;
   font: inherit;
@@ -232,7 +276,7 @@ h1 {
 .sound-button:hover {
   background: var(--hover);
   border-color: #3e8065;
-  box-shadow: 0 0 0 1px rgba(45,106,91,.15);
+  box-shadow: 0 2px 10px rgba(0,0,0,.25);
   transform: translateY(-1px);
 }
 
@@ -245,10 +289,11 @@ h1 {
 .sound-button::after {
   content: "▶";
   position: absolute;
-  right: 12px;
-  bottom: 12px;
+  right: 10px;
+  bottom: 8px;
   color: var(--accent-light);
-  font-size: 12px;
+  font-size: 10px;
+  opacity: .75;
 }
 
 .sound-button.playing {
@@ -648,10 +693,10 @@ h1 {
 /* Compact desktop layout: pitch and numpad share a row */
 .archives-workbench {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(360px, 1fr);
-  gap: 12px;
+  grid-template-columns: minmax(0, 1.3fr) minmax(320px, 1fr);
+  gap: 10px;
   align-items: stretch;
-  margin-top: 14px;
+  margin-top: 10px;
 }
 .archives-workbench .pitch-panel,
 .archives-workbench .numpad-panel {
@@ -660,38 +705,42 @@ h1 {
   height: 100%;
 }
 .archives-workbench .numpad-panel {
-  padding: 12px;
+  padding: 11px 13px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
 }
 .archives-workbench .numpad-heading {
-  margin-bottom: 8px;
+  margin-bottom: 7px;
+  align-items: center;
 }
 .archives-workbench .numpad-heading h2 {
-  font-size: .88rem;
-  margin-bottom: 2px;
+  font-size: .82rem;
+  margin: 0;
 }
 .archives-workbench .numpad-heading p {
-  font-size: .7rem;
+  font-size: .68rem;
+  margin-top: 1px;
 }
 .archives-workbench .numpad-grid {
   max-width: none;
   gap: 5px;
 }
 .archives-workbench .numpad-slot {
-  min-height: 48px;
-  padding: 5px 9px;
-  gap: 2px;
+  min-height: 40px;
+  padding: 4px 8px;
+  gap: 1px;
+  border-radius: 7px;
+}
+.archives-workbench .numpad-slot .slot-number {
+  font-size: .62rem;
 }
 .archives-workbench .numpad-slot .slot-name {
-  font-size: .75rem;
+  font-size: .72rem;
 }
 .archives-workbench .numpad-hint {
-  font-size: .68rem;
-  margin-top: 8px;
-}
-.archives-workbench .pitch-panel {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
+  font-size: .65rem;
+  margin-top: 6px;
 }
 @media (max-width: 900px) {
   .archives-workbench {
@@ -701,90 +750,128 @@ h1 {
   .archives-workbench .numpad-panel { height: auto; }
 }
 
-
-/* Reverb control, directly underneath the pitch slider */
-.reverb-control {
-  margin-top: 19px;
-  padding-top: 15px;
-  border-top: 1px solid var(--border);
-}
-.reverb-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 12px;
-}
-.reverb-title {
-  font-size: .88rem;
-  font-weight: 600;
-}
-.reverb-title::before {
-  content: "◌";
-  color: var(--accent-light);
-  margin-right: 9px;
-  font-size: 1.1em;
-}
-.reverb-actions {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-#reverb-value {
-  min-width: 37px;
-  text-align: right;
-  font-size: .9rem;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-.reverb-labels { margin-top: 8px; }
-
-
 /* Site-wide anonymous usage report (opened with ?stats=1) */
-.archives-stats { margin: 0 0 18px; padding: 16px; border: 1px solid var(--border); background: var(--panel); border-radius: 9px; }
+.archives-stats { margin: 0 0 14px; padding: 14px; border: 1px solid var(--border); background: var(--panel); border-radius: 9px; }
 .archives-stats[hidden] { display: none !important; }
-.stats-heading { display:flex; justify-content:space-between; gap:12px; align-items:flex-start; flex-wrap:wrap; margin-bottom:12px; }
-.stats-heading h2 { margin:0 0 5px; font-size:1rem; }
-.stats-heading p { margin:0; font-size:.76rem; color:var(--muted); }
+.stats-heading { display:flex; justify-content:space-between; gap:12px; align-items:flex-start; flex-wrap:wrap; margin-bottom:10px; }
+.stats-heading h2 { margin:0 0 4px; font-size:.95rem; }
+.stats-heading p { margin:0; font-size:.74rem; color:var(--muted); }
 .stats-actions { display:flex; flex-wrap:wrap; gap:7px; }
-.stats-actions button, .stats-actions select { border:1px solid var(--border); border-radius:7px; padding:8px 10px; color:var(--text); background:#1c2420; font:inherit; font-size:.78rem; cursor:pointer; }
+.stats-actions button, .stats-actions select { border:1px solid var(--border); border-radius:7px; padding:7px 10px; color:var(--text); background:#1c2420; font:inherit; font-size:.76rem; cursor:pointer; }
 .stats-actions button:hover { border-color:var(--accent-light); }
-.stats-summary { margin:8px 0 13px; font-size:.82rem; color:var(--muted); }
-.stats-table-wrap { max-height:380px; overflow:auto; border:1px solid var(--border); border-radius:7px; }
-.stats-table { width:100%; border-collapse:collapse; font-size:.82rem; }
-.stats-table th, .stats-table td { text-align:left; padding:9px 11px; border-bottom:1px solid var(--border); }
+.stats-summary { margin:6px 0 10px; font-size:.8rem; color:var(--muted); }
+.stats-table-wrap { max-height:360px; overflow:auto; border:1px solid var(--border); border-radius:7px; }
+.stats-table { width:100%; border-collapse:collapse; font-size:.8rem; }
+.stats-table th, .stats-table td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--border); }
 .stats-table th { position:sticky; top:0; background:#19221d; color:var(--muted); }
 .stats-table td:last-child, .stats-table th:last-child { text-align:right; font-variant-numeric:tabular-nums; }
 .stats-table tr:last-child td { border-bottom:0; }
 .stats-table tr:hover td { background:var(--hover); }
-.stats-note { margin:11px 0 0; color:var(--muted); font-size:.72rem; }
+.stats-note { margin:9px 0 0; color:var(--muted); font-size:.7rem; }
 
-/* Additional compact effects and playback controls */
-.compact-effect-control { margin-top: 14px; padding-top: 13px; border-top: 1px solid var(--border); }
-.compact-effect-control .reverb-header { margin-bottom: 8px; }
-#echo-value,
-#volume-value { min-width: 40px; text-align: right; font-size: .88rem; font-weight: 600; font-variant-numeric: tabular-nums; }
-.filter-label { display: block; margin-bottom: 9px; font-size: .87rem; font-weight: 600; }
-.filter-select { width: 100%; border: 1px solid var(--border); border-radius: 7px;
-  background: #1c2420; padding: 10px 12px; color: var(--text); font: inherit; font-size: .82rem; }
+/* Compact effects topbar and playback bar */
+.filter-select {
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: #141917;
+  padding: 6px 9px;
+  color: var(--text);
+  font: inherit;
+  font-size: .76rem;
+  cursor: pointer;
+}
 .filter-select:focus-visible { outline: 2px solid var(--accent-light); outline-offset: 2px; }
-.effects-reset { margin-top: 15px; padding: 9px 12px; border-radius: 7px;
-  border: 1px solid var(--border); background: #1c2420; color: var(--text);
-  font: inherit; font-size: .79rem; cursor: pointer; }
-.effects-reset:hover { border-color: var(--accent-light); }
-.numpad-playback { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
-.numpad-playback-title { display: flex; align-items: center; justify-content: space-between;
-  gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
-.playback-toggles { display: flex; align-items: center; gap: 14px; }
-#playing-label { color: var(--muted); font-size: .79rem; overflow-wrap: anywhere; }
-.loop-label { display: flex; align-items: center; gap: 7px; white-space: nowrap;
-  font-size: .82rem; color: var(--text); cursor: pointer; }
-.loop-label input { accent-color: var(--accent-light); width: 16px; height: 16px; }
-.sound-stop { display: block; width: 100%; padding: 11px; border: 1px solid #834348;
-  border-radius: 7px; color: #ffb3b3; background: #28191b;
-  cursor: pointer; font: inherit; font-weight: 650; font-size: .82rem; }
+.effects-reset {
+  padding: 6px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: #181f1c;
+  color: var(--muted);
+  font: inherit;
+  font-size: .76rem;
+  cursor: pointer;
+  transition: border-color .15s, color .15s, background .15s;
+}
+.effects-reset:hover { border-color: var(--accent-light); color: var(--text); background: var(--hover); }
+
+.numpad-playback {
+  margin-top: 9px;
+  padding-top: 9px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.numpad-playback-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+#playing-label {
+  color: var(--muted);
+  font-size: .76rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.playback-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.overlap-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 11px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: #181f1c;
+  color: var(--muted);
+  font: inherit;
+  font-size: .76rem;
+  font-weight: 550;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background .15s, border-color .15s, color .15s;
+}
+.overlap-toggle:hover {
+  border-color: var(--accent-light);
+  color: var(--text);
+}
+.overlap-toggle .toggle-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition: background .15s, box-shadow .15s;
+}
+.overlap-toggle[aria-pressed="true"] {
+  background: #203328;
+  border-color: var(--accent-light);
+  color: var(--text);
+}
+.overlap-toggle[aria-pressed="true"] .toggle-dot {
+  background: var(--accent-light);
+  box-shadow: 0 0 6px var(--accent-light);
+}
+.sound-stop {
+  flex: 1;
+  padding: 7px 12px;
+  border: 1px solid #834348;
+  border-radius: 7px;
+  color: #ffb3b3;
+  background: #28191b;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 650;
+  font-size: .78rem;
+  transition: background .15s, border-color .15s;
+}
 .sound-stop:hover { background: #382124; border-color: #bc646b; }
-.sound-stop:focus-visible, .effects-reset:focus-visible { outline: 2px solid var(--accent-light); outline-offset: 2px; }
+.sound-stop:focus-visible, .effects-reset:focus-visible, .overlap-toggle:focus-visible { outline: 2px solid var(--accent-light); outline-offset: 2px; }
 
 .sounds-toolbar {
   display: flex;
@@ -843,7 +930,7 @@ h1 {
   <header class="header">
     <h1>The Archives</h1>
     <p class="subtitle">
-      <span id="sound-count">0</span> sounds available
+      <span id="sound-count">0</span> sounds
     </p>
   </header>
 
@@ -856,175 +943,137 @@ h1 {
       id="search-input"
       class="search-input"
       type="search"
-      placeholder="Search sounds..."
+      placeholder="Search sounds… (press S or /)"
       aria-label="Search sounds"
       autocomplete="off"
     >
 
-    <p class="tip">Click any sound to play</p>
-
     <div class="archives-workbench">
     <div class="pitch-panel">
 
-      <div
-        class="mode-row"
-        role="group"
-        aria-label="Playback mode"
-      >
-        <button
-          class="mode-button selected"
-          data-playback-mode="pitch"
-          type="button"
-          aria-pressed="true"
+      <div class="effects-topbar">
+        <div
+          class="mode-row"
+          role="group"
+          aria-label="Playback mode"
         >
-          Pitch only
-        </button>
-
-        <button
-          class="mode-button"
-          data-playback-mode="speed"
-          type="button"
-          aria-pressed="false"
-        >
-          Pitch + Speed
-        </button>
-      </div>
-
-      <div class="pitch-header">
-
-        <label
-          class="pitch-title"
-          for="pitch-slider"
-        >
-          Pitch
-        </label>
-
-        <div class="pitch-actions">
-
-          <output
-            id="pitch-value"
-            class="pitch-value"
-            for="pitch-slider"
-          >0 st</output>
-
           <button
-            id="pitch-reset"
-            class="pitch-reset"
+            class="mode-button selected"
+            data-playback-mode="pitch"
             type="button"
+            aria-pressed="true"
           >
-            Reset
+            Pitch only
           </button>
 
+          <button
+            class="mode-button"
+            data-playback-mode="speed"
+            type="button"
+            aria-pressed="false"
+          >
+            Pitch + Speed
+          </button>
         </div>
 
-      </div>
-
-      <input
-        id="pitch-slider"
-        class="pitch-slider"
-        type="range"
-        min="-100"
-        max="100"
-        step="1"
-        value="0"
-        aria-label="Pitch adjustment"
-      >
-
-      <div
-        class="pitch-labels"
-        id="pitch-labels"
-      >
-        <span>-12 st Deep</span>
-        <span>Normal</span>
-        <span>+12 st High</span>
-      </div>
-
-      <div class="reverb-control">
-        <div class="reverb-header">
-          <label class="reverb-title" for="reverb-slider">Reverb</label>
-          <div class="reverb-actions">
-            <output id="reverb-value" for="reverb-slider">0%</output>
-            <button id="reverb-reset" class="pitch-reset" type="button">Reset</button>
-          </div>
-        </div>
-        <input id="reverb-slider" class="pitch-slider" type="range"
-               min="0" max="100" step="1" value="0"
-               aria-label="Reverb intensity">
-        <div class="pitch-labels reverb-labels">
-          <span>Dry</span><span>Wet</span>
-        </div>
-      </div>
-
-      <div class="compact-effect-control">
-        <div class="reverb-header">
-          <label class="reverb-title" for="echo-slider">Echo</label>
-          <div class="reverb-actions">
-            <output id="echo-value" for="echo-slider">0%</output>
-            <button id="echo-reset" class="pitch-reset" type="button">Reset</button>
-          </div>
-        </div>
-        <input id="echo-slider" class="pitch-slider" type="range"
-               min="0" max="100" step="1" value="0" aria-label="Echo intensity">
-        <div class="pitch-labels"><span>Off</span><span>Strong</span></div>
-      </div>
-
-      <div class="compact-effect-control">
-        <label for="voice-filter" class="filter-label">Voice Filter</label>
         <select id="voice-filter" class="filter-select" aria-label="Voice filter">
-          <option value="off">Off — Original sound</option>
-          <option value="wobble">Wobble — Gentle warble</option>
+          <option value="off">Filter: Off</option>
+          <option value="wobble">Filter: Wobble</option>
         </select>
+
+        <button id="effects-reset-all" class="effects-reset" type="button">Reset</button>
       </div>
 
-      <div class="compact-effect-control">
-        <div class="reverb-header">
-          <label class="reverb-title" for="volume-slider">Volume</label>
-          <div class="reverb-actions">
-            <output id="volume-value" for="volume-slider">100%</output>
-            <button id="volume-mute" class="pitch-reset" type="button">Mute</button>
+      <div class="effects-grid">
+        <div class="effect-cell">
+          <div class="pitch-header">
+            <label class="pitch-title" for="pitch-slider">Pitch</label>
+            <div class="pitch-actions">
+              <output id="pitch-value" class="pitch-value" for="pitch-slider">0 st</output>
+              <button id="pitch-reset" class="pitch-reset" type="button">0</button>
+            </div>
+          </div>
+          <input id="pitch-slider" class="pitch-slider" type="range"
+                 min="-100" max="100" step="1" value="0" aria-label="Pitch adjustment">
+          <div class="pitch-labels" id="pitch-labels">
+            <span>-12 st</span><span>Normal</span><span>+12 st</span>
           </div>
         </div>
-        <input id="volume-slider" class="pitch-slider" type="range"
-               min="0" max="100" step="1" value="100" aria-label="Master volume">
+
+        <div class="effect-cell">
+          <div class="reverb-header">
+            <label class="reverb-title" for="volume-slider">Volume</label>
+            <div class="reverb-actions">
+              <output id="volume-value" for="volume-slider">100%</output>
+              <button id="volume-mute" class="pitch-reset" type="button">Mute</button>
+            </div>
+          </div>
+          <input id="volume-slider" class="pitch-slider" type="range"
+                 min="0" max="100" step="1" value="100" aria-label="Master volume">
+          <div class="pitch-labels"><span>0%</span><span>50%</span><span>100%</span></div>
+        </div>
+
+        <div class="effect-cell">
+          <div class="reverb-header">
+            <label class="reverb-title" for="reverb-slider">Reverb</label>
+            <div class="reverb-actions">
+              <output id="reverb-value" for="reverb-slider">0%</output>
+              <button id="reverb-reset" class="pitch-reset" type="button">0</button>
+            </div>
+          </div>
+          <input id="reverb-slider" class="pitch-slider" type="range"
+                 min="0" max="100" step="1" value="0" aria-label="Reverb intensity">
+          <div class="pitch-labels"><span>Dry</span><span>Wet</span></div>
+        </div>
+
+        <div class="effect-cell">
+          <div class="reverb-header">
+            <label class="reverb-title" for="echo-slider">Echo</label>
+            <div class="reverb-actions">
+              <output id="echo-value" for="echo-slider">0%</output>
+              <button id="echo-reset" class="pitch-reset" type="button">0</button>
+            </div>
+          </div>
+          <input id="echo-slider" class="pitch-slider" type="range"
+                 min="0" max="100" step="1" value="0" aria-label="Echo intensity">
+          <div class="pitch-labels"><span>Off</span><span>Strong</span></div>
+        </div>
       </div>
 
-      <button id="effects-reset-all" class="effects-reset" type="button">Reset all effects</button>
-
     </div>
 
-  <section class="numpad-panel" aria-label="Numpad sound bindings">
-    <div class="numpad-heading">
-      <div>
-        <h2>Numpad Soundboard</h2>
-        <p>Drag a sound onto a slot, or right-click any sound to assign it directly.</p>
+  <section class="numpad-panel" aria-label="Quick sound slots">
+    <div>
+      <div class="numpad-heading">
+        <div>
+          <h2>Quick Slots (1–9)</h2>
+          <p>Drag or right-click any sound to bind.</p>
+        </div>
+        <button id="numpad-clear-all" class="numpad-clear" type="button">Clear</button>
       </div>
-      <button id="numpad-clear-all" class="numpad-clear" type="button">Clear all</button>
+      <div class="numpad-grid" id="numpad-grid">
+        <button type="button" class="numpad-slot" data-numpad="7"></button>
+        <button type="button" class="numpad-slot" data-numpad="8"></button>
+        <button type="button" class="numpad-slot" data-numpad="9"></button>
+        <button type="button" class="numpad-slot" data-numpad="4"></button>
+        <button type="button" class="numpad-slot" data-numpad="5"></button>
+        <button type="button" class="numpad-slot" data-numpad="6"></button>
+        <button type="button" class="numpad-slot" data-numpad="1"></button>
+        <button type="button" class="numpad-slot" data-numpad="2"></button>
+        <button type="button" class="numpad-slot" data-numpad="3"></button>
+      </div>
+      <p class="numpad-hint">Shift+click/key reverses · Space or Esc stops</p>
     </div>
-    <div class="numpad-grid" id="numpad-grid">
-      <button type="button" class="numpad-slot" data-numpad="7"></button>
-      <button type="button" class="numpad-slot" data-numpad="8"></button>
-      <button type="button" class="numpad-slot" data-numpad="9"></button>
-      <button type="button" class="numpad-slot" data-numpad="4"></button>
-      <button type="button" class="numpad-slot" data-numpad="5"></button>
-      <button type="button" class="numpad-slot" data-numpad="6"></button>
-      <button type="button" class="numpad-slot" data-numpad="1"></button>
-      <button type="button" class="numpad-slot" data-numpad="2"></button>
-      <button type="button" class="numpad-slot" data-numpad="3"></button>
-    </div>
-    <p class="numpad-hint">Sounds: right-click to assign, Shift+click to reverse · Keys: 1–9 or Numpad 1–9 to play (Shift to reverse), S or / to search, Space or Esc to stop. Saved in this browser.</p>
     <div class="numpad-playback">
       <div class="numpad-playback-title">
         <span id="playing-label" aria-live="polite">Stopped</span>
-        <div class="playback-toggles">
-          <label class="loop-label" for="overlap-toggle" title="Allow multiple sounds to play at once">
-            <input type="checkbox" id="overlap-toggle"> Overlap
-          </label>
-          <label class="loop-label" for="loop-toggle">
-            <input type="checkbox" id="loop-toggle"> Loop
-          </label>
-        </div>
       </div>
-      <button type="button" id="sound-stop" class="sound-stop">■ &nbsp; STOP</button>
+      <div class="playback-actions">
+        <button type="button" id="overlap-toggle" class="overlap-toggle" aria-pressed="false" title="Allow multiple sounds to play at once">
+          <span class="toggle-dot" aria-hidden="true"></span>Overlap
+        </button>
+        <button type="button" id="sound-stop" class="sound-stop">■ &nbsp; STOP</button>
+      </div>
     </div>
   </section>
     </div>

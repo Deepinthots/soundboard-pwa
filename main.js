@@ -35,7 +35,6 @@
   let activeReverse = false;
   let echoLevel = 0;
   let voiceFilter = 'off';
-  let loopEnabled = false; // Intentionally resets to Off on every visit.
   let overlapEnabled = false;
   const pendingTails = new Set();
   const activeInstances = new Set();
@@ -582,18 +581,10 @@
     }
   }
 
-  function setLoop(enabled) {
-    loopEnabled = Boolean(enabled);
-    if ($('loop-toggle')) $('loop-toggle').checked = loopEnabled;
-    for (const inst of activeInstances) {
-      if (inst.audio) inst.audio.loop = loopEnabled;
-      if (inst.player) inst.player.loop = loopEnabled;
-    }
-  }
-
   function setOverlap(enabled) {
     overlapEnabled = Boolean(enabled);
-    if ($('overlap-toggle')) $('overlap-toggle').checked = overlapEnabled;
+    const btn = $('overlap-toggle');
+    if (btn) btn.setAttribute('aria-pressed', String(overlapEnabled));
   }
 
   function setPlaybackLabel(name = 'Stopped') {
@@ -857,16 +848,16 @@
     if (labels && labels.children.length >= 3) {
       labels.children[0].textContent =
         mode === 'pitch'
-          ? '-12 st Deep'
-          : '0.25× Slow';
+          ? '-12 st'
+          : '0.25×';
 
       labels.children[1].textContent =
         'Normal';
 
       labels.children[2].textContent =
         mode === 'pitch'
-          ? '+12 st High'
-          : '3.00× Fast';
+          ? '+12 st'
+          : '3.00×';
     }
 
     setPosition(0);
@@ -1272,12 +1263,14 @@
       name.className = 'sound-name';
       name.textContent = sound.name;
 
-      const artist = document.createElement('div');
+      button.append(favBtn, name);
 
-      artist.className = 'sound-artist';
-      artist.textContent = sound.artist;
-
-      button.append(favBtn, name, artist);
+      if (sound.artist && sound.artist !== 'Office') {
+        const artist = document.createElement('div');
+        artist.className = 'sound-artist';
+        artist.textContent = sound.artist;
+        button.append(artist);
+      }
 
       button.addEventListener(
         'click',
@@ -1342,9 +1335,6 @@
   }
 
   async function play(sound, { reverse = false } = {}) {
-    // Loop belongs to the currently playing clip only. Even if Loop
-    // was checked, clicking a sound or using a numpad key turns it Off.
-    setLoop(false);
     if (!overlapEnabled) {
       stopCurrent();
     }
@@ -1369,7 +1359,6 @@
         audio = new Audio();
         audio.preload = 'auto';
         audio.src = sound.url;
-        audio.loop = loopEnabled;
         audio.volume = effectiveVolume();
         audio.playbackRate = mode === 'speed' ? rateFromPosition(position) : 1;
         inst = { sound, audio, player: null, routing: null, effect: null };
@@ -1408,7 +1397,6 @@
         if (thisSequence !== sequence) return;
         player = context.createBufferSource();
         player.buffer = buffer;
-        player.loop = loopEnabled;
         player.playbackRate.value = mode === 'speed'
           ? rateFromPosition(position) : 1;
         activePlayer = player;
@@ -1418,7 +1406,6 @@
         audio.preload = 'auto';
         audio.crossOrigin = 'anonymous';
         audio.src = sound.url;
-        audio.loop = loopEnabled;
         audio.playbackRate = mode === 'speed' ? rateFromPosition(position) : 1;
         audio.preservesPitch = mode === 'pitch';
         if ('mozPreservesPitch' in audio) audio.mozPreservesPitch = mode === 'pitch';
@@ -1502,15 +1489,13 @@
     $('volume-mute')?.addEventListener('click', toggleMute);
     setEcho(0);
     setVoiceFilter('off');
-    setLoop(false);
     setOverlap(false);
     setPlaybackLabel();
     $('echo-slider')?.addEventListener('input', event => setEcho(event.target.value));
     $('echo-reset')?.addEventListener('click', () => setEcho(0));
     $('voice-filter')?.addEventListener('change', event => setVoiceFilter(event.target.value));
     $('effects-reset-all')?.addEventListener('click', resetAllEffects);
-    $('loop-toggle')?.addEventListener('change', event => setLoop(event.target.checked));
-    $('overlap-toggle')?.addEventListener('change', event => setOverlap(event.target.checked));
+    $('overlap-toggle')?.addEventListener('click', () => setOverlap(!overlapEnabled));
     $('sound-stop')?.addEventListener('click', stopCurrent);
 
     const setFilter = nextFilter => {
