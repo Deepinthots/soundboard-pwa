@@ -1061,10 +1061,13 @@ h1 {
 }
 .pr-grid {
   display: grid;
-  grid-template-columns: 74px repeat(16, minmax(22px, 1fr));
-  min-width: 440px;
+  grid-template-columns: 74px repeat(64, 28px);
+  width: max-content;
 }
 .pr-key {
+  position: sticky;
+  left: 0;
+  z-index: 4;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1124,6 +1127,12 @@ h1 {
   border-bottom: 1px solid var(--border);
   background: #101413;
   user-select: none;
+}
+.pr-header-cell.pr-corner {
+  position: sticky;
+  left: 0;
+  z-index: 5;
+  border-right: 1px solid var(--border);
 }
 .pr-header-cell.beat-start {
   border-left: 1px solid #2a332f;

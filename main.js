@@ -2043,7 +2043,7 @@
     const studioTracksEl = $('studio-tracks');
     const studioDropzone = $('studio-dropzone');
     const STUDIO_STORAGE_KEY = 'archives-studio-v1';
-    const STEPS = 16;
+    const STEPS = 64;
     const prRows = [
       { name: 'C5', midi: 72, key: 'K', sharp: false },
       { name: 'B4', midi: 71, key: 'J', sharp: false },
@@ -2179,7 +2179,8 @@
       if (Array.isArray(savedData?.pattern)) {
         for (let r = 0; r < prRows.length; r++) {
           if (!Array.isArray(savedData.pattern[r])) continue;
-          for (let c = 0; c < STEPS; c++) {
+          const cols = Math.min(STEPS, savedData.pattern[r].length);
+          for (let c = 0; c < cols; c++) {
             const val = Number(savedData.pattern[r][c]);
             if (Number.isInteger(val) && val > 0 && c + val <= STEPS) {
               track.pattern[r][c] = val;
@@ -2404,19 +2405,34 @@
       };
 
       const corner = document.createElement('div');
-      corner.className = 'pr-header-cell';
+      corner.className = 'pr-header-cell pr-corner';
       corner.textContent = '1/8';
       grid.appendChild(corner);
 
       for (let c = 0; c < STEPS; c++) {
         const hCell = document.createElement('div');
+        const barNum = Math.floor(c / 8) + 1;
         const beatNum = Math.floor((c % 8) / 2) + 1;
+        const isBarStart = c % 8 === 0;
         hCell.className = 'pr-header-cell' +
           (c % 2 === 0 ? ' beat-start' : '') +
-          (c === 8 ? ' measure-start' : '');
-        hCell.textContent = c % 2 === 0 ? String(beatNum) : '&';
+          (c > 0 && isBarStart ? ' measure-start' : '');
+        hCell.textContent = isBarStart ? `B${barNum}` : (c % 2 === 0 ? String(beatNum) : '&');
         grid.appendChild(hCell);
       }
+
+      let syncingScroll = false;
+      wrap.addEventListener('scroll', () => {
+        if (syncingScroll) return;
+        const left = wrap.scrollLeft;
+        studioTracksEl.querySelectorAll('.pr-wrap').forEach(other => {
+          if (other !== wrap) {
+            syncingScroll = true;
+            other.scrollLeft = left;
+            syncingScroll = false;
+          }
+        });
+      });
 
       prRows.forEach((row, rIdx) => {
         const keyBtn = document.createElement('button');
@@ -2452,7 +2468,7 @@
           cell.tabIndex = 0;
           cell.className = 'pr-cell' +
             (c % 2 === 0 ? ' beat-start' : '') +
-            (c === 8 ? ' measure-start' : '') +
+            (c > 0 && c % 8 === 0 ? ' measure-start' : '') +
             (row.sharp ? ' is-sharp-row' : '');
           cell.setAttribute('aria-label', `${soundName} ${row.name} step ${c + 1}`);
           cell.setAttribute('aria-pressed', 'false');
@@ -2626,10 +2642,26 @@
       if (pauseBtn) pauseBtn.disabled = false;
       if (stopBtn) stopBtn.disabled = false;
 
+      const getLoopSteps = () => {
+        let maxEnd = 16;
+        for (const t of studioTracks) {
+          if (t.muted) continue;
+          for (let r = 0; r < prRows.length; r++) {
+            for (let c = 0; c < STEPS; c++) {
+              const len = t.pattern[r][c];
+              if (len > 0 && c + len > maxEnd) maxEnd = c + len;
+            }
+          }
+        }
+        return Math.min(STEPS, Math.max(16, Math.ceil(maxEnd / 8) * 8));
+      };
+
       const stepSec = getStepSec();
       let prevStep = null;
       const tick = () => {
         if (!pianoRollPlaying) return;
+        const loopSteps = getLoopSteps();
+        if (studioStep >= loopSteps) studioStep = 0;
         for (const track of studioTracks) {
           if (prevStep !== null) {
             for (const cell of track.stepCells[prevStep]) cell.classList.remove('playhead');
@@ -2644,7 +2676,7 @@
           }
         }
         prevStep = studioStep;
-        studioStep = (studioStep + 1) % STEPS;
+        studioStep = (studioStep + 1) % loopSteps;
       };
       tick();
       pianoRollTimer = setInterval(tick, stepSec * 1000);
