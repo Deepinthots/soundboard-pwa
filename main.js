@@ -916,8 +916,22 @@
   const activeMidiNodes = new Set();
   const decodedBufferCache = new Map();
 
+  let pianoRollPlaying = false;
+  let pianoRollTimer = null;
+  let pianoLiveKeys = false;
+
+  function stopPianoRoll() {
+    pianoRollPlaying = false;
+    clearInterval(pianoRollTimer);
+    pianoRollTimer = null;
+    document.querySelectorAll('.pr-cell.playhead').forEach(el => el.classList.remove('playhead'));
+    const btn = $('piano-play-btn');
+    if (btn) btn.textContent = '▶ Play';
+  }
+
   function stopMidi() {
     midiPlaying = false;
+    stopPianoRoll();
     clearTimeout(midiEndTimer);
     midiEndTimer = null;
     for (const node of [...activeMidiNodes]) {
@@ -2015,43 +2029,36 @@
       }
     });
 
-    const pianoKeyboard = $('piano-keyboard');
-    if (pianoKeyboard) {
-      const whiteNotes = [
-        { name: 'C4', midi: 60 }, { name: 'D4', midi: 62 }, { name: 'E4', midi: 64 },
-        { name: 'F4', midi: 65 }, { name: 'G4', midi: 67 }, { name: 'A4', midi: 69 }, { name: 'B4', midi: 71 },
-        { name: 'C5', midi: 72 }, { name: 'D5', midi: 74 }, { name: 'E5', midi: 76 },
-        { name: 'F5', midi: 77 }, { name: 'G5', midi: 79 }, { name: 'A5', midi: 81 }, { name: 'B5', midi: 83 }
+    const pianoGrid = $('piano-grid');
+    if (pianoGrid) {
+      const STEPS = 16;
+      const prRows = [
+        { name: 'C5', midi: 72, key: 'K', sharp: false },
+        { name: 'B4', midi: 71, key: 'J', sharp: false },
+        { name: 'A#4', midi: 70, key: 'U', sharp: true },
+        { name: 'A4', midi: 69, key: 'H', sharp: false },
+        { name: 'G#4', midi: 68, key: 'Y', sharp: true },
+        { name: 'G4', midi: 67, key: 'G', sharp: false },
+        { name: 'F#4', midi: 66, key: 'T', sharp: true },
+        { name: 'F4', midi: 65, key: 'F', sharp: false },
+        { name: 'E4', midi: 64, key: 'D', sharp: false },
+        { name: 'D#4', midi: 63, key: 'E', sharp: true },
+        { name: 'D4', midi: 62, key: 'S', sharp: false },
+        { name: 'C#4', midi: 61, key: 'W', sharp: true },
+        { name: 'C4', midi: 60, key: 'A', sharp: false }
       ];
-      const blackNotes = [
-        { name: 'C#', midi: 61, afterWhite: 0 }, { name: 'D#', midi: 63, afterWhite: 1 },
-        { name: 'F#', midi: 66, afterWhite: 3 }, { name: 'G#', midi: 68, afterWhite: 4 }, { name: 'A#', midi: 70, afterWhite: 5 },
-        { name: 'C#', midi: 73, afterWhite: 7 }, { name: 'D#', midi: 75, afterWhite: 8 },
-        { name: 'F#', midi: 78, afterWhite: 10 }, { name: 'G#', midi: 80, afterWhite: 11 }, { name: 'A#', midi: 82, afterWhite: 12 }
-      ];
+      const prPattern = prRows.map(() => Array(STEPS).fill(false));
+      const keyButtonsByLetter = new Map();
+      const stepCells = Array.from({ length: STEPS }, () => []);
 
-      const triggerPianoKey = async (midi, btn) => {
+      const playPianoNote = async (midi, durationSec = 0.35) => {
         const soundName = $('piano-sound-select')?.value;
         const sound = sounds.find(s => s.name === soundName) || sounds[0];
         if (!sound || !window.Tone || !Tone.getContext) return;
-        btn.classList.add('active');
-        let released = false;
-        let stopVoice = null;
-        const release = () => {
-          if (released) return;
-          released = true;
-          btn.classList.remove('active');
-          if (stopVoice) stopVoice();
-        };
-        btn.addEventListener('pointerup', release, { once: true });
-        btn.addEventListener('pointerleave', release, { once: true });
-        btn.addEventListener('pointercancel', release, { once: true });
-
         try {
           await Tone.start();
           const context = Tone.getContext().rawContext;
           const buffer = await getMidiSoundBuffer(sound, context);
-          if (released) return;
           const octaveShift = Number($('piano-octave')?.value) || 0;
           const semitones = midi - 60 + octaveShift * 12;
           const rate = Math.max(0.125, Math.min(8, Math.pow(2, semitones / 12)));
@@ -2061,57 +2068,142 @@
           src.playbackRate.value = rate;
           const env = context.createGain();
           const now = context.currentTime;
-          const vol = Math.max(0.001, 0.75 * effectiveVolume());
+          const vol = Math.max(0.001, 0.72 * effectiveVolume());
+          const dur = Math.min(buffer.duration, durationSec);
           env.gain.setValueAtTime(0.001, now);
-          env.gain.linearRampToValueAtTime(vol, now + 0.01);
+          env.gain.linearRampToValueAtTime(vol, now + 0.008);
+          env.gain.setValueAtTime(vol, now + Math.max(0.01, dur - 0.04));
+          env.gain.exponentialRampToValueAtTime(0.001, now + dur + 0.02);
           src.connect(env);
           env.connect(context.destination);
           src.start(now);
-          const maxDur = Math.min(buffer.duration, 0.85);
-          src.stop(now + maxDur + 0.08);
+          src.stop(now + dur + 0.03);
           activeMidiNodes.add(src);
           src.onended = () => {
             activeMidiNodes.delete(src);
             try { env.disconnect(); } catch (_) {}
           };
-          stopVoice = () => {
-            const t = context.currentTime;
-            env.gain.cancelScheduledValues(t);
-            env.gain.setValueAtTime(Math.max(0.001, env.gain.value), t);
-            env.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
-            try { src.stop(t + 0.09); } catch (_) {}
-          };
         } catch (error) {
-          console.warn('Piano note error:', error);
+          console.warn('Piano roll note error:', error);
         }
       };
 
-      for (const note of whiteNotes) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'piano-white';
-        btn.textContent = note.name;
-        btn.setAttribute('aria-label', note.name);
-        btn.addEventListener('pointerdown', event => {
+      prRows.forEach((row, rIdx) => {
+        const keyBtn = document.createElement('button');
+        keyBtn.type = 'button';
+        keyBtn.className = 'pr-key' + (row.sharp ? ' is-sharp' : '');
+        const label = document.createElement('span');
+        label.textContent = row.name;
+        const kbd = document.createElement('kbd');
+        kbd.textContent = row.key;
+        keyBtn.append(label, kbd);
+        keyBtn.title = `${row.name} (Key: ${row.key})`;
+        keyBtn.addEventListener('pointerdown', event => {
           event.preventDefault();
-          triggerPianoKey(note.midi, btn);
+          keyBtn.classList.add('active');
+          playPianoNote(row.midi, 0.55);
+          const up = () => keyBtn.classList.remove('active');
+          keyBtn.addEventListener('pointerup', up, { once: true });
+          keyBtn.addEventListener('pointerleave', up, { once: true });
         });
-        pianoKeyboard.appendChild(btn);
-      }
+        keyButtonsByLetter.set(row.key.toLowerCase(), { btn: keyBtn, midi: row.midi });
+        pianoGrid.appendChild(keyBtn);
 
-      for (const note of blackNotes) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'piano-black';
-        btn.textContent = note.name;
-        btn.setAttribute('aria-label', note.name);
-        btn.style.left = `calc((${note.afterWhite} + 0.68) * 100% / 14)`;
-        btn.addEventListener('pointerdown', event => {
-          event.preventDefault();
-          triggerPianoKey(note.midi, btn);
+        for (let c = 0; c < STEPS; c++) {
+          const cell = document.createElement('button');
+          cell.type = 'button';
+          cell.className = 'pr-cell' +
+            (c % 4 === 0 ? ' beat-start' : '') +
+            (row.sharp ? ' is-sharp-row' : '');
+          cell.setAttribute('aria-label', `${row.name} step ${c + 1}`);
+          cell.setAttribute('aria-pressed', 'false');
+          cell.addEventListener('click', () => {
+            prPattern[rIdx][c] = !prPattern[rIdx][c];
+            cell.classList.toggle('on', prPattern[rIdx][c]);
+            cell.setAttribute('aria-pressed', String(prPattern[rIdx][c]));
+            if (prPattern[rIdx][c]) playPianoNote(row.midi, 0.3);
+          });
+          stepCells[c].push(cell);
+          pianoGrid.appendChild(cell);
+        }
+      });
+
+      const startPianoRoll = async () => {
+        if (pianoRollPlaying) {
+          stopPianoRoll();
+          return;
+        }
+        stopCurrent();
+        const soundName = $('piano-sound-select')?.value;
+        const sound = sounds.find(s => s.name === soundName) || sounds[0];
+        if (!sound || !window.Tone || !Tone.getContext) return;
+        await Tone.start();
+        await getMidiSoundBuffer(sound, Tone.getContext().rawContext);
+
+        pianoRollPlaying = true;
+        const playBtn = $('piano-play-btn');
+        if (playBtn) playBtn.textContent = '■ Stop';
+
+        let step = 0;
+        const tick = () => {
+          if (!pianoRollPlaying) return;
+          document.querySelectorAll('.pr-cell.playhead').forEach(el => el.classList.remove('playhead'));
+          for (const cell of stepCells[step]) cell.classList.add('playhead');
+          for (let r = 0; r < prRows.length; r++) {
+            if (prPattern[r][step]) playPianoNote(prRows[r].midi, 0.35);
+          }
+          step = (step + 1) % STEPS;
+        };
+        const bpm = Number($('piano-bpm')?.value) || 120;
+        const stepMs = (60 / bpm / 4) * 1000;
+        tick();
+        pianoRollTimer = setInterval(tick, stepMs);
+      };
+
+      $('piano-play-btn')?.addEventListener('click', startPianoRoll);
+      $('piano-bpm')?.addEventListener('change', () => {
+        if (pianoRollPlaying) {
+          stopPianoRoll();
+          startPianoRoll();
+        }
+      });
+
+      $('piano-clear-btn')?.addEventListener('click', () => {
+        for (let r = 0; r < prRows.length; r++) {
+          for (let c = 0; c < STEPS; c++) {
+            prPattern[r][c] = false;
+          }
+        }
+        pianoGrid.querySelectorAll('.pr-cell.on').forEach(cell => {
+          cell.classList.remove('on');
+          cell.setAttribute('aria-pressed', 'false');
         });
-        pianoKeyboard.appendChild(btn);
-      }
+      });
+
+      $('piano-live-btn')?.addEventListener('click', () => {
+        pianoLiveKeys = !pianoLiveKeys;
+        const btn = $('piano-live-btn');
+        if (btn) btn.setAttribute('aria-pressed', String(pianoLiveKeys));
+      });
+
+      document.addEventListener('keydown', event => {
+        if (!pianoLiveKeys || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+        const target = event.target;
+        if (target instanceof HTMLInputElement ||
+            target instanceof HTMLTextAreaElement ||
+            target instanceof HTMLSelectElement ||
+            target?.isContentEditable) return;
+        const entry = keyButtonsByLetter.get(event.key.toLowerCase());
+        if (!entry) return;
+        event.preventDefault();
+        entry.btn.classList.add('active');
+        playPianoNote(entry.midi, 0.55);
+      });
+
+      document.addEventListener('keyup', event => {
+        const entry = keyButtonsByLetter.get(event.key.toLowerCase());
+        if (entry) entry.btn.classList.remove('active');
+      });
     }
 
     $('search-input')?.addEventListener(
@@ -2275,7 +2367,7 @@
           target?.isContentEditable;
 
         if (event.key === 'Escape' && !assignmentMenu) {
-          if (activeInstances.size > 0 || midiPlaying) {
+          if (activeInstances.size > 0 || midiPlaying || pianoRollPlaying) {
             event.preventDefault();
             stopCurrent();
           }
@@ -2284,14 +2376,14 @@
 
         if (inField || event.ctrlKey || event.metaKey || event.altKey) return;
 
-        if (event.key.toLowerCase() === 's' || event.key === '/') {
+        if ((event.key.toLowerCase() === 's' && !pianoLiveKeys) || event.key === '/') {
           event.preventDefault();
           $('search-input')?.focus();
           return;
         }
 
         if (event.code === 'Space' && !(target instanceof HTMLButtonElement)) {
-          if (activeInstances.size > 0 || midiPlaying) {
+          if (activeInstances.size > 0 || midiPlaying || pianoRollPlaying) {
             event.preventDefault();
             stopCurrent();
           }
