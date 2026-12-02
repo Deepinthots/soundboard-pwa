@@ -36,7 +36,32 @@
   let echoLevel = 0;
   let voiceFilter = 'off';
   let loopEnabled = false; // Intentionally resets to Off on every visit.
+  let overlapEnabled = false;
   const pendingTails = new Set();
+  const activeInstances = new Set();
+
+  const VOLUME_STORAGE_KEY = 'archives-volume-level-v1';
+  let volumeLevel = 100;
+  let muted = false;
+  try {
+    const storedVol = Number(localStorage.getItem(VOLUME_STORAGE_KEY));
+    if (Number.isFinite(storedVol)) volumeLevel = Math.max(0, Math.min(100, Math.round(storedVol)));
+  } catch (error) {
+    console.warn('Volume preference unavailable:', error);
+  }
+
+  const FAVORITES_STORAGE_KEY = 'archives-favorites-v1';
+  let favorites = new Set();
+  try {
+    const storedFavs = JSON.parse(localStorage.getItem(FAVORITES_STORAGE_KEY) || '[]');
+    if (Array.isArray(storedFavs)) {
+      favorites = new Set(storedFavs.filter(item => typeof item === 'string'));
+    }
+  } catch (error) {
+    console.warn('Favorites unavailable:', error);
+  }
+  let filterMode = 'all';
+  let sortMode = 'name';
 
   const REVERB_STORAGE_KEY = 'archives-reverb-level-v1';
   let reverbLevel = 0;
@@ -50,6 +75,7 @@
 
   let sequence = 0;
   let statusTimer;
+  let toneWarned = false;
 
   /*
     SITE-WIDE ANONYMOUS PLAY COUNTS
@@ -189,6 +215,7 @@
       statsLoading = false;
       if (!ok) console.warn('Could not retrieve shared statistics from Apps Script.');
       renderStats();
+      if (ok && sortMode === 'most-played') render();
     }
 
     window[callbackName] = response => {
@@ -214,6 +241,7 @@
   }
 
   function initStats() {
+    if (statsConfigured) loadSharedStats();
     const panel = $('archives-stats');
     if (!panel) return;
     panel.hidden = new URLSearchParams(location.search).get('stats') !== '1';
@@ -227,7 +255,6 @@
       url.searchParams.delete('stats');
       history.replaceState(null, '', url.href);
     });
-    loadSharedStats();
   }
 
   /*
@@ -290,6 +317,31 @@
   }
 
   async function discoverSounds() {
+    try {
+      const manifestUrl = new URL('public/api/sounds.json', root);
+      manifestUrl.searchParams.set('_t', String(Date.now()));
+      const manifestRes = await fetch(manifestUrl.href, { cache: 'no-store' });
+      if (manifestRes.ok) {
+        const manifest = await manifestRes.json();
+        if (manifest && Array.isArray(manifest.files) && manifest.files.length > 0) {
+          const filenames = manifest.files
+            .map(item => {
+              const raw = typeof item.mp3 === 'string' ? item.mp3.split('/').pop() : '';
+              try { return decodeURIComponent(raw); } catch (_) { return raw; }
+            })
+            .filter(name => typeof name === 'string' && /\.mp3$/i.test(name));
+          if (filenames.length > 0) {
+            filenames.sort((a, b) =>
+              a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
+            );
+            return filenames;
+          }
+        }
+      }
+    } catch (error) {
+      console.warn('Static sound manifest unavailable, falling back to GitHub API:', error);
+    }
+
     const response = await fetch(API_URL, {
       cache: 'no-store',
       headers: {
@@ -450,13 +502,60 @@
     routing.echoFeedback.gain.setTargetAtTime(0.38 * level, now, .015);
   }
 
+  function effectiveVolume() {
+    return muted ? 0 : volumeLevel / 100;
+  }
+
+  function applyVolumeLevel(routing) {
+    if (!routing || !routing.output) return;
+    const now = routing.context.currentTime;
+    routing.output.gain.setTargetAtTime(0.83 * effectiveVolume(), now, .015);
+  }
+
+  function updateVolumeUI() {
+    const shown = muted ? 0 : volumeLevel;
+    if ($('volume-slider')) $('volume-slider').value = String(shown);
+    if ($('volume-value')) $('volume-value').textContent = `${shown}%`;
+    if ($('volume-mute')) $('volume-mute').textContent = muted || volumeLevel === 0 ? 'Unmute' : 'Mute';
+  }
+
+  function setVolume(value) {
+    const parsed = Number(value);
+    if (!Number.isFinite(parsed)) return;
+    volumeLevel = Math.max(0, Math.min(100, Math.round(parsed)));
+    muted = volumeLevel === 0;
+    updateVolumeUI();
+    for (const inst of activeInstances) {
+      if (inst.routing) applyVolumeLevel(inst.routing);
+      else if (inst.audio) inst.audio.volume = effectiveVolume();
+    }
+    try { localStorage.setItem(VOLUME_STORAGE_KEY, String(volumeLevel)); }
+    catch (_) { /* Settings still work without storage. */ }
+  }
+
+  function toggleMute() {
+    if (muted || volumeLevel === 0) {
+      muted = false;
+      if (volumeLevel === 0) volumeLevel = 100;
+    } else {
+      muted = true;
+    }
+    updateVolumeUI();
+    for (const inst of activeInstances) {
+      if (inst.routing) applyVolumeLevel(inst.routing);
+      else if (inst.audio) inst.audio.volume = effectiveVolume();
+    }
+  }
+
   function setReverb(value) {
     const parsed = Number(value);
     if (!Number.isFinite(parsed)) return;
     reverbLevel = Math.max(0, Math.min(100, Math.round(parsed)));
     if ($('reverb-slider')) $('reverb-slider').value = String(reverbLevel);
     if ($('reverb-value')) $('reverb-value').textContent = `${reverbLevel}%`;
-    applyReverbLevel(activeRouting);
+    for (const inst of activeInstances) {
+      if (inst.routing) applyReverbLevel(inst.routing);
+    }
     try { localStorage.setItem(REVERB_STORAGE_KEY, String(reverbLevel)); }
     catch (_) { /* Settings still work without storage. */ }
   }
@@ -467,7 +566,9 @@
     echoLevel = Math.max(0, Math.min(100, Math.round(parsed)));
     if ($('echo-slider')) $('echo-slider').value = String(echoLevel);
     if ($('echo-value')) $('echo-value').textContent = `${echoLevel}%`;
-    applyEchoLevel(activeRouting);
+    for (const inst of activeInstances) {
+      if (inst.routing) applyEchoLevel(inst.routing);
+    }
   }
 
   function setVoiceFilter(value) {
@@ -476,7 +577,7 @@
     if ($('voice-filter')) $('voice-filter').value = value;
     // Rebuild the routing at the next play; avoids unsafe graph rewiring.
     // Changing the dropdown during playback restarts that clip with the new filter.
-    if ((activeAudio || activePlayer) && activeSound) {
+    if ((activeAudio || activePlayer) && activeSound && activeInstances.size <= 1) {
       play(activeSound, { reverse: activeReverse });
     }
   }
@@ -484,12 +585,37 @@
   function setLoop(enabled) {
     loopEnabled = Boolean(enabled);
     if ($('loop-toggle')) $('loop-toggle').checked = loopEnabled;
-    if (activeAudio) activeAudio.loop = loopEnabled;
-    if (activePlayer) activePlayer.loop = loopEnabled;
+    for (const inst of activeInstances) {
+      if (inst.audio) inst.audio.loop = loopEnabled;
+      if (inst.player) inst.player.loop = loopEnabled;
+    }
+  }
+
+  function setOverlap(enabled) {
+    overlapEnabled = Boolean(enabled);
+    if ($('overlap-toggle')) $('overlap-toggle').checked = overlapEnabled;
   }
 
   function setPlaybackLabel(name = 'Stopped') {
     if ($('playing-label')) $('playing-label').textContent = name;
+  }
+
+  function updatePlayingUI() {
+    const playingNames = new Set();
+    for (const inst of activeInstances) {
+      if (inst.sound) playingNames.add(inst.sound.name);
+    }
+    if (activeInstances.size === 0) {
+      setPlaybackLabel('Stopped');
+    } else if (activeInstances.size === 1) {
+      const [only] = activeInstances;
+      setPlaybackLabel(only.sound ? only.sound.name : 'Playing');
+    } else {
+      setPlaybackLabel(`${activeInstances.size} sounds playing`);
+    }
+    document.querySelectorAll('.sound-button[data-sound-name]').forEach(btn => {
+      btn.classList.toggle('playing', playingNames.has(btn.dataset.soundName));
+    });
   }
 
   function resetAllEffects() {
@@ -554,7 +680,7 @@
     limiter.attack.value = 0.003;
     limiter.release.value = 0.20;
     const output = node(context.createGain());
-    output.gain.value = 0.83;
+    output.gain.value = 0.83 * effectiveVolume();
 
     connect(input, dry);
     connect(input, convolver);
@@ -571,7 +697,7 @@
 
     let disposed = false;
     const routing = {
-      context, dry, wet, echoWet, echoFeedback,
+      context, dry, wet, echoWet, echoFeedback, output,
       dispose() {
         if (disposed) return;
         disposed = true;
@@ -587,6 +713,7 @@
     };
     applyReverbLevel(routing);
     applyEchoLevel(routing);
+    applyVolumeLevel(routing);
     return routing;
   }
 
@@ -594,43 +721,35 @@
     STOP PREVIOUS AUDIO
   */
 
+  function stopInstance(inst) {
+    activeInstances.delete(inst);
+    if (inst.audio) {
+      inst.audio.pause();
+      inst.audio.removeAttribute('src');
+      inst.audio.load();
+    }
+    if (inst.player) {
+      inst.player.onended = null;
+      try { inst.player.stop(); } catch (_) { /* Already ended. */ }
+      try { inst.player.disconnect(); } catch (_) {}
+    }
+    if (inst.routing) inst.routing.dispose();
+    if (inst.effect) inst.effect.dispose();
+  }
+
   function stopCurrent() {
     sequence++;
     activeSound = null;
     activeReverse = false;
-    setPlaybackLabel();
+    activeAudio = null;
+    activePlayer = null;
+    activeRouting = null;
+    activeEffect = null;
+    for (const inst of [...activeInstances]) {
+      stopInstance(inst);
+    }
     for (const tail of [...pendingTails]) tail.dispose();
-
-    if (activeAudio) {
-      const audio = activeAudio;
-      activeAudio = null;
-
-      audio.pause();
-      audio.removeAttribute('src');
-      audio.load();
-    }
-
-    if (activePlayer) {
-      const player = activePlayer;
-      activePlayer = null;
-
-      // Reversed audio uses a native AudioBufferSourceNode.
-      player.onended = null;
-      try { player.stop(); } catch (_) { /* Already ended. */ }
-      try { player.disconnect(); } catch (_) {}
-    }
-
-    if (activeRouting) {
-      activeRouting.dispose();
-      activeRouting = null;
-    }
-
-    if (activeEffect) {
-      const effect = activeEffect;
-      activeEffect = null;
-
-      effect.dispose();
-    }
+    updatePlayingUI();
   }
 
   /*
@@ -672,18 +791,16 @@
     }
 
     // Change currently playing audio.
-    if (activeAudio && mode === 'speed') {
-      activeAudio.playbackRate =
-    rateFromPosition(position);
-}
-
-    if (activePlayer && mode === 'speed') {
-      activePlayer.playbackRate.value = rateFromPosition(position);
-    }
-
-    if (activeEffect) {
-      activeEffect.pitch =
-        semitonesFromPosition(position);
+    for (const inst of activeInstances) {
+      if (inst.audio && mode === 'speed') {
+        inst.audio.playbackRate = rateFromPosition(position);
+      }
+      if (inst.player && mode === 'speed') {
+        inst.player.playbackRate.value = rateFromPosition(position);
+      }
+      if (inst.effect) {
+        inst.effect.pitch = semitonesFromPosition(position);
+      }
     }
   }
 
@@ -999,7 +1116,7 @@
           target instanceof HTMLTextAreaElement ||
           target instanceof HTMLSelectElement ||
           target?.isContentEditable) return;
-      if (!/^Numpad[1-9]$/.test(event.code)) return;
+      if (!/^(?:Numpad|Digit)[1-9]$/.test(event.code)) return;
       const key = event.code.slice(-1);
       const sound = getNumpadSound(key);
       if (!sound) return;
@@ -1015,6 +1132,58 @@
   }
 
   /*
+    FAVORITES, FILTERING, AND SORTING
+  */
+
+  function saveFavorites() {
+    try {
+      localStorage.setItem(FAVORITES_STORAGE_KEY, JSON.stringify([...favorites]));
+    } catch (error) {
+      console.warn('Unable to save favorites:', error);
+    }
+  }
+
+  function toggleFavorite(name) {
+    if (favorites.has(name)) favorites.delete(name);
+    else favorites.add(name);
+    saveFavorites();
+    render();
+  }
+
+  function getFilteredSortedSounds() {
+    const search = $('search-input');
+    const query = (search?.value || '').trim().toLowerCase();
+
+    let list = sounds.filter(sound => {
+      if (filterMode === 'favorites' && !favorites.has(sound.name)) return false;
+      if (query && !sound.name.toLowerCase().includes(query)) return false;
+      return true;
+    });
+
+    if (sortMode === 'most-played') {
+      list = [...list].sort((a, b) => {
+        const diff = (sharedPlayCounts[b.name] || 0) - (sharedPlayCounts[a.name] || 0);
+        return diff || a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+      });
+    } else if (sortMode === 'favorites') {
+      list = [...list].sort((a, b) => {
+        const diff = Number(favorites.has(b.name)) - Number(favorites.has(a.name));
+        return diff || a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+      });
+    }
+
+    return list;
+  }
+
+  function playRandomSound() {
+    const pool = getFilteredSortedSounds();
+    const source = pool.length > 0 ? pool : sounds;
+    if (source.length === 0) return;
+    const pick = source[Math.floor(Math.random() * source.length)];
+    play(pick);
+  }
+
+  /*
     CREATE SOUND BUTTONS
   */
 
@@ -1023,20 +1192,17 @@
 
     if (!container) return;
 
-    const search = $('search-input');
-
-    const query = (
-      search?.value || ''
-    ).trim().toLowerCase();
-
-    const filtered = sounds.filter(sound =>
-      sound.name.toLowerCase().includes(query)
-    );
+    const filtered = getFilteredSortedSounds();
 
     const count = $('sound-count');
-
     if (count) {
       count.textContent = String(sounds.length);
+    }
+
+    const favCount = $('favorites-count');
+    if (favCount) {
+      const validFavs = sounds.filter(s => favorites.has(s.name)).length;
+      favCount.textContent = String(sounds.length ? validFavs : favorites.size);
     }
 
     container.replaceChildren();
@@ -1057,10 +1223,17 @@
       const empty = document.createElement('div');
 
       empty.className = 'loading';
-      empty.textContent = 'No sounds found';
+      empty.textContent = filterMode === 'favorites'
+        ? 'No favorite sounds yet — click ☆ on any sound to star it'
+        : 'No sounds found';
 
       container.appendChild(empty);
       return;
+    }
+
+    const playingNames = new Set();
+    for (const inst of activeInstances) {
+      if (inst.sound) playingNames.add(inst.sound.name);
     }
 
     for (const sound of filtered) {
@@ -1068,6 +1241,7 @@
 
       button.type = 'button';
       button.draggable = true;
+      button.dataset.soundName = sound.name;
       button.title = 'Click to play · Shift+click to reverse · Right-click to assign to numpad';
       button.addEventListener('dragstart', event => {
         if (!event.dataTransfer) return;
@@ -1076,6 +1250,22 @@
         event.dataTransfer.setData('text/plain', sound.name);
       });
       button.className = 'sound-button';
+      if (playingNames.has(sound.name)) {
+        button.classList.add('playing');
+      }
+
+      const favBtn = document.createElement('button');
+      favBtn.type = 'button';
+      const isFav = favorites.has(sound.name);
+      favBtn.className = 'sound-fav' + (isFav ? ' is-favorite' : '');
+      favBtn.textContent = isFav ? '★' : '☆';
+      favBtn.title = isFav ? 'Remove from favorites' : 'Add to favorites';
+      favBtn.setAttribute('aria-label', isFav ? `Unfavorite ${sound.name}` : `Favorite ${sound.name}`);
+      favBtn.setAttribute('aria-pressed', String(isFav));
+      favBtn.addEventListener('click', event => {
+        event.stopPropagation();
+        toggleFavorite(sound.name);
+      });
 
       const name = document.createElement('div');
 
@@ -1087,11 +1277,17 @@
       artist.className = 'sound-artist';
       artist.textContent = sound.artist;
 
-      button.append(name, artist);
+      button.append(favBtn, name, artist);
 
       button.addEventListener(
         'click',
         event => {
+          if (!overlapEnabled && !event.shiftKey &&
+              activeInstances.size === 1 &&
+              [...activeInstances][0].sound?.name === sound.name) {
+            stopCurrent();
+            return;
+          }
           play(sound, { reverse: event.shiftKey });
         }
       );
@@ -1149,17 +1345,56 @@
     // Loop belongs to the currently playing clip only. Even if Loop
     // was checked, clicking a sound or using a numpad key turns it Off.
     setLoop(false);
-    stopCurrent();
+    if (!overlapEnabled) {
+      stopCurrent();
+    }
     activeReverse = reverse;
     const thisSequence = sequence;
     let audio = null;
     let player = null;
     let routing = null;
     let effect = null;
+    let inst = null;
     try {
-      if (!window.Tone || !Tone.getContext) {
-        throw new Error('The effects library is unavailable.');
+      const toneAvailable = Boolean(window.Tone && Tone.getContext);
+
+      if (!toneAvailable) {
+        if (reverse) {
+          throw new Error('Reverse requires Web Audio / Tone.js.');
+        }
+        if (!toneWarned && mode === 'pitch') {
+          toneWarned = true;
+          showStatus('Effects library unavailable; playing standard audio.');
+        }
+        audio = new Audio();
+        audio.preload = 'auto';
+        audio.src = sound.url;
+        audio.loop = loopEnabled;
+        audio.volume = effectiveVolume();
+        audio.playbackRate = mode === 'speed' ? rateFromPosition(position) : 1;
+        inst = { sound, audio, player: null, routing: null, effect: null };
+        activeAudio = audio;
+        activeSound = sound;
+        activeInstances.add(inst);
+
+        audio.addEventListener('ended', () => {
+          activeInstances.delete(inst);
+          if (activeAudio === audio) {
+            activeAudio = null;
+            activeSound = null;
+            activeReverse = false;
+          }
+          updatePlayingUI();
+        }, { once: true });
+
+        await audio.play();
+        if (thisSequence === sequence) {
+          updatePlayingUI();
+          recordPlay(sound);
+        }
+        return;
       }
+
       await Tone.start();
       if (thisSequence !== sequence) return;
 
@@ -1202,17 +1437,20 @@
       routing = makeAudioRouting(audio, effect, player);
       activeRouting = routing;
 
+      inst = { sound, audio, player, routing, effect };
+      activeInstances.add(inst);
+
       const finish = () => {
-        if (thisSequence !== sequence) return;
-        if (reversed && activePlayer !== player) return;
-        if (!reversed && activeAudio !== audio) return;
-        activeAudio = null;
-        activePlayer = null;
-        activeSound = null;
-        activeReverse = false;
-        activeRouting = null;
-        activeEffect = null;
-        setPlaybackLabel();
+        activeInstances.delete(inst);
+        if (activeAudio === audio) activeAudio = null;
+        if (activePlayer === player) activePlayer = null;
+        if (activeInstances.size === 0) {
+          activeSound = null;
+          activeReverse = false;
+          activeRouting = null;
+          activeEffect = null;
+        }
+        updatePlayingUI();
         retainEffectTail(routing, effect);
       };
 
@@ -1224,23 +1462,27 @@
         await audio.play();
       }
       if (thisSequence === sequence) {
-        setPlaybackLabel(sound.name);
+        updatePlayingUI();
         // Only count the initial start, never each loop iteration.
         recordPlay(sound);
       }
     } catch (error) {
+      if (inst) activeInstances.delete(inst);
       if (thisSequence !== sequence) {
         if (audio && activeAudio !== audio || player && activePlayer !== player) {
           routing?.dispose();
           effect?.dispose();
         }
+        updatePlayingUI();
         return;
       }
       console.error('Sound playback error:', sound.url, error);
       showStatus(reverse
         ? `Reverse couldn't decode ${sound.name}. Try re-exporting that MP3.`
         : `Could not play: ${sound.name}`);
-      stopCurrent();
+      if (inst) stopInstance(inst);
+      else stopCurrent();
+      updatePlayingUI();
     }
   }
 
@@ -1255,17 +1497,43 @@
     setReverb(reverbLevel);
     $('reverb-slider')?.addEventListener('input', event => setReverb(event.target.value));
     $('reverb-reset')?.addEventListener('click', () => setReverb(0));
+    updateVolumeUI();
+    $('volume-slider')?.addEventListener('input', event => setVolume(event.target.value));
+    $('volume-mute')?.addEventListener('click', toggleMute);
     setEcho(0);
     setVoiceFilter('off');
     setLoop(false);
+    setOverlap(false);
     setPlaybackLabel();
     $('echo-slider')?.addEventListener('input', event => setEcho(event.target.value));
     $('echo-reset')?.addEventListener('click', () => setEcho(0));
     $('voice-filter')?.addEventListener('change', event => setVoiceFilter(event.target.value));
     $('effects-reset-all')?.addEventListener('click', resetAllEffects);
     $('loop-toggle')?.addEventListener('change', event => setLoop(event.target.checked));
+    $('overlap-toggle')?.addEventListener('change', event => setOverlap(event.target.checked));
     $('sound-stop')?.addEventListener('click', stopCurrent);
 
+    const setFilter = nextFilter => {
+      filterMode = nextFilter === 'favorites' ? 'favorites' : 'all';
+      const allBtn = $('filter-all');
+      const favBtn = $('filter-favorites');
+      if (allBtn) {
+        allBtn.classList.toggle('selected', filterMode === 'all');
+        allBtn.setAttribute('aria-pressed', String(filterMode === 'all'));
+      }
+      if (favBtn) {
+        favBtn.classList.toggle('selected', filterMode === 'favorites');
+        favBtn.setAttribute('aria-pressed', String(filterMode === 'favorites'));
+      }
+      render();
+    };
+    $('filter-all')?.addEventListener('click', () => setFilter('all'));
+    $('filter-favorites')?.addEventListener('click', () => setFilter('favorites'));
+    $('sound-sort')?.addEventListener('change', event => {
+      sortMode = event.target.value;
+      render();
+    });
+    $('random-sound-btn')?.addEventListener('click', playRandomSound);
 
     $('search-input')?.addEventListener(
       'input',
@@ -1293,23 +1561,37 @@
       );
     });
 
-    // Press S to focus the search box.
+    // Keyboard shortcuts: S or / to search; Space or Esc to stop playback.
     document.addEventListener(
       'keydown',
       event => {
         const target = event.target;
+        const inField = target instanceof HTMLInputElement ||
+          target instanceof HTMLTextAreaElement ||
+          target instanceof HTMLSelectElement ||
+          target?.isContentEditable;
 
-        if (
-          event.key.toLowerCase() === 's' &&
-          !(target instanceof HTMLInputElement) &&
-          !(target instanceof HTMLTextAreaElement) &&
-          !event.ctrlKey &&
-          !event.metaKey &&
-          !event.altKey
-        ) {
+        if (event.key === 'Escape' && !assignmentMenu) {
+          if (activeInstances.size > 0) {
+            event.preventDefault();
+            stopCurrent();
+          }
+          return;
+        }
+
+        if (inField || event.ctrlKey || event.metaKey || event.altKey) return;
+
+        if (event.key.toLowerCase() === 's' || event.key === '/') {
           event.preventDefault();
-
           $('search-input')?.focus();
+          return;
+        }
+
+        if (event.code === 'Space' && !(target instanceof HTMLButtonElement)) {
+          if (activeInstances.size > 0) {
+            event.preventDefault();
+            stopCurrent();
+          }
         }
       }
     );

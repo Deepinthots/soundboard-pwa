@@ -1,0 +1,45 @@
+name: Update sounds.json manifest
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'public/sounds/**'
+
+permissions:
+  contents: write
+
+jobs:
+  update-manifest:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Generate public/api/sounds.json
+        run: |
+          node -e '
+          const fs = require("fs");
+          const files = fs.readdirSync("public/sounds")
+            .filter(f => /\.mp3$/i.test(f))
+            .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }))
+            .map(f => ({
+              name: f.replace(/\.mp3$/i, ""),
+              artist: "Office",
+              mp3: `/sounds/${f}`
+            }));
+          fs.mkdirSync("public/api", { recursive: true });
+          fs.writeFileSync("public/api/sounds.json", JSON.stringify({ files }, null, 2) + "\n");
+          console.log("Updated public/api/sounds.json with", files.length, "sounds");
+          '
+
+      - name: Commit updated manifest
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add public/api/sounds.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: update sounds.json manifest"
+            git push
+          fi
