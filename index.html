@@ -1195,7 +1195,7 @@ h1 {
       id="search-input"
       class="search-input"
       type="search"
-      placeholder="Search sounds… (press S or /)"
+      placeholder="Search sounds… (press S)"
       aria-label="Search sounds"
       autocomplete="off"
     >
@@ -1388,15 +1388,15 @@ h1 {
         <option value="favorites">Sort: Favorites First</option>
       </select>
       <button type="button" id="random-sound-btn" class="toolbar-btn" title="Play a random sound">🎲 Random</button>
-      <button type="button" id="piano-toggle-btn" class="toolbar-btn" aria-pressed="false" title="Play any sound as a 2-octave piano">🎹 Piano</button>
-      <button type="button" id="midi-toggle-btn" class="toolbar-btn" aria-pressed="false" title="Play a MIDI song using any sound on the board">🎼 Song Maker</button>
+      <button type="button" id="piano-toggle-btn" class="toolbar-btn" aria-pressed="false" title="Play any sound as a piano roll">🎹 Piano</button>
+      <button type="button" id="midi-toggle-btn" class="toolbar-btn" aria-pressed="false" title="Upload a MIDI file and play it using any sound on the board">🎼 MIDI Upload</button>
     </div>
   </div>
 
   <section id="piano-panel" class="midi-panel" hidden aria-label="Piano Roll">
     <div class="midi-panel-header">
       <h2>Piano Roll</h2>
-      <span id="piano-status" class="midi-status">Click to add/remove · Drag right edge to stretch · Live Keys: A–K + W E T Y U</span>
+      <span id="piano-status" class="midi-status">Click to add/remove notes · Drag right edge to stretch</span>
     </div>
     <div class="midi-controls">
       <select id="piano-sound-select" class="filter-select" aria-label="Piano sound"></select>
@@ -1421,11 +1421,12 @@ h1 {
     <div class="pr-wrap">
       <div id="piano-grid" class="pr-grid" role="grid" aria-label="16-step piano roll"></div>
     </div>
+    <p class="numpad-hint">Live Keys: White keys (C4–C5) = A S D F G H J K · Sharps (C#4–A#4) = W E T Y U · Drag any sound onto this panel to swap instruments</p>
   </section>
 
-  <section id="midi-panel" class="midi-panel" hidden aria-label="MIDI Song Maker">
+  <section id="midi-panel" class="midi-panel" hidden aria-label="MIDI Upload">
     <div class="midi-panel-header">
-      <h2>MIDI Song Maker</h2>
+      <h2>MIDI Upload</h2>
       <span id="midi-status" class="midi-status">Upload a .mid file and pick any sound to play the melody</span>
     </div>
     <div class="midi-controls">

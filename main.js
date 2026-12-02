@@ -1424,7 +1424,7 @@
     for (const selectId of ['midi-sound-select', 'piano-sound-select']) {
       const sel = $(selectId);
       if (sel && sounds.length > 0) {
-        const prev = sel.value;
+        const prev = sel.value || sel.dataset.savedSound || '';
         if (sel.options.length !== sounds.length) {
           sel.replaceChildren();
           for (const s of sounds) {
@@ -1435,6 +1435,7 @@
           }
           if (prev && sounds.some(s => s.name === prev)) {
             sel.value = prev;
+            delete sel.dataset.savedSound;
           }
         }
       }
@@ -1552,7 +1553,12 @@
   // The browser's decodeAudioData API cannot decode every MP3 that
   // an HTMLAudioElement can play. If a file fails, explain it rather
   // than quietly playing the wrong direction.
+  const reversedBufferCache = new Map();
+
   async function getReversedBuffer(sound, context) {
+    if (reversedBufferCache.has(sound.url)) {
+      return reversedBufferCache.get(sound.url);
+    }
     const response = await fetch(sound.url);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const bytes = await response.arrayBuffer();
@@ -1569,6 +1575,7 @@
         to[i] = from[j];
       }
     }
+    reversedBufferCache.set(sound.url, backwards);
     return backwards;
   }
 
@@ -2059,13 +2066,15 @@
         if (sel) sel.value = name;
         const st = $(statusId);
         if (st && panelId === 'piano-panel') {
-          st.textContent = `Sound: "${name}" · Live Keys: A S D F G H J K (sharps: W E T Y U)`;
+          st.textContent = `Sound: "${name}"`;
+          if (sel) sel.dispatchEvent(new Event('change'));
         }
       });
     }
 
     const pianoGrid = $('piano-grid');
     if (pianoGrid) {
+      const PIANO_ROLL_STORAGE_KEY = 'archives-piano-roll-v1';
       const STEPS = 16;
       const prRows = [
         { name: 'C5', midi: 72, key: 'K', sharp: false },
@@ -2094,6 +2103,24 @@
         const clamped = Number.isFinite(raw) ? Math.max(40, Math.min(240, Math.round(raw))) : 120;
         if (input && document.activeElement !== input) input.value = String(clamped);
         return clamped;
+      };
+
+      const savePianoState = () => {
+        try {
+          localStorage.setItem(PIANO_ROLL_STORAGE_KEY, JSON.stringify({
+            sound: $('piano-sound-select')?.value || '',
+            bpm: getPianoBpm(),
+            octave: Number($('piano-octave')?.value) || 0,
+            pattern: prPattern
+          }));
+        } catch (_) {}
+      };
+
+      const preloadPianoSound = () => {
+        const soundName = $('piano-sound-select')?.value;
+        const sound = sounds.find(s => s.name === soundName) || sounds[0];
+        if (!sound || !window.Tone || !Tone.getContext) return;
+        getMidiSoundBuffer(sound, Tone.getContext().rawContext).catch(() => {});
       };
 
       const getStepSec = () => 60 / getPianoBpm() / 4;
@@ -2190,6 +2217,7 @@
             document.removeEventListener('pointermove', onMove);
             document.removeEventListener('pointerup', onUp);
             document.removeEventListener('pointercancel', onUp);
+            savePianoState();
             playPianoNote(prRows[rIdx].midi, currentLen * getStepSec() * 1.05);
           };
 
@@ -2202,6 +2230,7 @@
           event.stopPropagation();
           prPattern[rIdx][c] = 0;
           renderNoteInCell(rIdx, c);
+          savePianoState();
         });
 
         noteEl.appendChild(handle);
@@ -2258,6 +2287,7 @@
             if (owner !== -1) {
               prPattern[rIdx][owner] = 0;
               renderNoteInCell(rIdx, owner);
+              savePianoState();
               return;
             }
             if (prPattern[rIdx][c] > 0) {
@@ -2268,6 +2298,7 @@
               renderNoteInCell(rIdx, c);
               playPianoNote(row.midi, getStepSec() * 1.05);
             }
+            savePianoState();
           };
           cell.addEventListener('click', toggleCell);
           cell.addEventListener('keydown', event => {
@@ -2281,6 +2312,34 @@
           pianoGrid.appendChild(cell);
         }
       });
+
+      // Restore saved Piano Roll pattern/BPM/octave from localStorage
+      try {
+        const savedPiano = JSON.parse(localStorage.getItem(PIANO_ROLL_STORAGE_KEY) || 'null');
+        if (savedPiano && typeof savedPiano === 'object') {
+          if (Number.isFinite(savedPiano.bpm) && $('piano-bpm')) {
+            $('piano-bpm').value = String(Math.max(40, Math.min(240, Math.round(savedPiano.bpm))));
+          }
+          if (Number.isFinite(savedPiano.octave) && $('piano-octave')) {
+            $('piano-octave').value = String(savedPiano.octave);
+          }
+          if (Array.isArray(savedPiano.pattern)) {
+            for (let r = 0; r < prRows.length; r++) {
+              if (!Array.isArray(savedPiano.pattern[r])) continue;
+              for (let c = 0; c < STEPS; c++) {
+                const val = Number(savedPiano.pattern[r][c]);
+                if (Number.isInteger(val) && val > 0 && c + val <= STEPS) {
+                  prPattern[r][c] = val;
+                  renderNoteInCell(r, c);
+                }
+              }
+            }
+          }
+          if (savedPiano.sound && $('piano-sound-select')) {
+            $('piano-sound-select').dataset.savedSound = savedPiano.sound;
+          }
+        }
+      } catch (_) {}
 
       const startPianoRoll = async () => {
         if (pianoRollPlaying) {
@@ -2318,8 +2377,17 @@
       };
 
       $('piano-play-btn')?.addEventListener('click', startPianoRoll);
+      $('piano-sound-select')?.addEventListener('change', () => {
+        savePianoState();
+        preloadPianoSound();
+      });
+      $('piano-octave')?.addEventListener('change', savePianoState);
+      $('piano-toggle-btn')?.addEventListener('click', () => {
+        if (!$('piano-panel')?.hidden) preloadPianoSound();
+      });
       $('piano-bpm')?.addEventListener('change', () => {
         getPianoBpm();
+        savePianoState();
         if (pianoRollPlaying) {
           stopPianoRoll();
           startPianoRoll();
@@ -2335,6 +2403,7 @@
             }
           }
         }
+        savePianoState();
       });
 
       $('piano-live-btn')?.addEventListener('click', () => {
@@ -2534,6 +2603,16 @@
           target?.isContentEditable;
 
         if (event.key === 'Escape' && !assignmentMenu) {
+          const searchInput = $('search-input');
+          if (target === searchInput) {
+            event.preventDefault();
+            if (searchInput.value) {
+              searchInput.value = '';
+              render();
+            }
+            searchInput.blur();
+            return;
+          }
           if (activeInstances.size > 0 || midiPlaying || pianoRollPlaying) {
             event.preventDefault();
             stopCurrent();
