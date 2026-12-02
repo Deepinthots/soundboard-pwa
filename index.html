@@ -1051,6 +1051,54 @@ h1 {
   opacity: .45;
   cursor: default;
 }
+.midi-track-sounds {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 6px;
+}
+.midi-track-sounds[hidden] {
+  display: none !important;
+}
+.midi-track-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: #141917;
+  font-size: .74rem;
+  transition: border-color .15s, background .15s;
+}
+.midi-track-row.drag-over {
+  border-color: var(--accent-light);
+  background: var(--hover);
+}
+.midi-track-row input[type="checkbox"] {
+  accent-color: var(--accent-light);
+  cursor: pointer;
+  margin: 0;
+}
+.midi-track-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+.midi-track-row.is-muted .midi-track-name {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.midi-track-sound-select {
+  max-width: 145px;
+  font-size: .72rem;
+  padding: 3px 6px;
+}
 
 .pr-wrap {
   margin-top: 10px;
@@ -1586,6 +1634,7 @@ body.studio-open #piano-panel {
       </label>
       <button type="button" id="midi-play-btn" class="midi-play-btn" disabled>▶ Play Song</button>
     </div>
+    <div id="midi-track-sounds" class="midi-track-sounds" hidden></div>
   </section>
 
   <section

@@ -1860,6 +1860,104 @@
       return trimmed;
     };
 
+    const midiTrackSettings = new Map();
+
+    const renderMidiTrackSounds = () => {
+      const box = $('midi-track-sounds');
+      if (!box) return;
+      if (!parsedMidi) {
+        box.hidden = true;
+        box.replaceChildren();
+        return;
+      }
+      const nonEmpty = parsedMidi.tracks
+        .map((track, idx) => ({ track, idx }))
+        .filter(item => item.track.notes && item.track.notes.length > 0);
+      if (nonEmpty.length <= 1) {
+        box.hidden = true;
+        box.replaceChildren();
+        return;
+      }
+
+      box.hidden = false;
+      box.replaceChildren();
+      for (const { track, idx } of nonEmpty) {
+        const setting = midiTrackSettings.get(idx) || { enabled: track.channel !== 9, soundName: '' };
+        midiTrackSettings.set(idx, setting);
+
+        const row = document.createElement('div');
+        row.className = `midi-track-row${setting.enabled ? '' : ' is-muted'}`;
+
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = setting.enabled;
+        cb.title = 'Include this track when playing All tracks';
+        cb.addEventListener('change', () => {
+          setting.enabled = cb.checked;
+          row.classList.toggle('is-muted', !setting.enabled);
+        });
+
+        const nameEl = document.createElement('span');
+        nameEl.className = 'midi-track-name';
+        const label = track.name || track.instrument?.name || `Track ${idx + 1}`;
+        const drumTag = track.channel === 9 ? ' [Drums]' : '';
+        nameEl.textContent = `${label}${drumTag} (${track.notes.length})`;
+        nameEl.title = nameEl.textContent;
+
+        const sel = document.createElement('select');
+        sel.className = 'filter-select midi-track-sound-select';
+        sel.setAttribute('aria-label', `Sound for ${label}`);
+        const defOpt = document.createElement('option');
+        defOpt.value = '';
+        defOpt.textContent = 'Default sound';
+        sel.appendChild(defOpt);
+        for (const s of sounds) {
+          const opt = document.createElement('option');
+          opt.value = s.name;
+          opt.textContent = s.name;
+          sel.appendChild(opt);
+        }
+        sel.value = setting.soundName || '';
+        sel.addEventListener('change', () => {
+          setting.soundName = sel.value;
+        });
+
+        row.addEventListener('dragover', event => {
+          if (!event.dataTransfer) return;
+          const types = Array.from(event.dataTransfer.types);
+          if (!types.includes(NUMPAD_SOUND_TYPE) && !types.includes('text/plain')) return;
+          event.preventDefault();
+          event.stopPropagation();
+          event.dataTransfer.dropEffect = 'copy';
+          row.classList.add('drag-over');
+        });
+        row.addEventListener('dragleave', event => {
+          if (!row.contains(event.relatedTarget)) {
+            row.classList.remove('drag-over');
+          }
+        });
+        row.addEventListener('drop', event => {
+          const transfer = event.dataTransfer;
+          if (!transfer) return;
+          const droppedName = transfer.getData(NUMPAD_SOUND_TYPE) || transfer.getData('text/plain');
+          if (!droppedName || !sounds.some(s => s.name === droppedName)) return;
+          event.preventDefault();
+          event.stopPropagation();
+          row.classList.remove('drag-over');
+          setting.soundName = droppedName;
+          sel.value = droppedName;
+          if (!setting.enabled) {
+            setting.enabled = true;
+            cb.checked = true;
+            row.classList.remove('is-muted');
+          }
+        });
+
+        row.append(cb, nameEl, sel);
+        box.appendChild(row);
+      }
+    };
+
     const playMidiSong = async () => {
       if (midiPlaying) {
         stopMidi();
@@ -1867,108 +1965,156 @@
         return;
       }
       if (!parsedMidi) return;
-      const soundName = $('midi-sound-select')?.value;
-      const sound = sounds.find(s => s.name === soundName) || sounds[0];
-      if (!sound) return;
+      const defaultSoundName = $('midi-sound-select')?.value;
+      const defaultSound = sounds.find(s => s.name === defaultSoundName) || sounds[0];
+      if (!defaultSound) return;
 
       const statusEl = $('midi-status');
       const playBtn = $('midi-play-btn');
       if (!window.Tone || !Tone.getContext) {
-        showStatus('Web Audio / Tone.js is unavailable for Song Maker.');
+        showStatus('Web Audio / Tone.js is unavailable for MIDI Upload.');
+        return;
+      }
+
+      const trackChoice = $('midi-track-select')?.value || 'all';
+      let selectedTracks = [];
+      if (trackChoice === 'all') {
+        selectedTracks = parsedMidi.tracks
+          .map((track, idx) => ({ track, idx }))
+          .filter(item => item.track.notes?.length > 0 && (midiTrackSettings.get(item.idx)?.enabled !== false));
+        if (selectedTracks.length === 0) {
+          selectedTracks = parsedMidi.tracks
+            .map((track, idx) => ({ track, idx }))
+            .filter(item => item.track.notes?.length > 0);
+        }
+      } else {
+        const idx = Number(trackChoice);
+        if (parsedMidi.tracks[idx]?.notes?.length > 0) {
+          selectedTracks = [{ track: parsedMidi.tracks[idx], idx }];
+        }
+      }
+
+      if (selectedTracks.length === 0) {
+        if (statusEl) statusEl.textContent = 'No notes found in selected track(s).';
         return;
       }
 
       stopCurrent();
-      if (statusEl) statusEl.textContent = `Decoding "${sound.name}"…`;
+      if (statusEl) statusEl.textContent = 'Decoding track sounds…';
       if (playBtn) playBtn.disabled = true;
 
       try {
         await Tone.start();
         const context = Tone.getContext().rawContext;
-        const buffer = await getMidiSoundBuffer(sound, context);
 
-        const trackChoice = $('midi-track-select')?.value || 'all';
-        const rawNotes = [];
-        if (trackChoice === 'all') {
-          for (const track of parsedMidi.tracks) {
-            if (track.channel === 9) continue; // Skip drum channel when mixing all tracks
-            rawNotes.push(...track.notes);
-          }
-          if (rawNotes.length === 0) {
-            for (const track of parsedMidi.tracks) rawNotes.push(...track.notes);
-          }
-        } else {
-          const idx = Number(trackChoice);
-          if (parsedMidi.tracks[idx]) rawNotes.push(...parsedMidi.tracks[idx].notes);
+        const trackEntries = [];
+        const uniqueSounds = new Map();
+        for (const { track, idx } of selectedTracks) {
+          const assignedName = midiTrackSettings.get(idx)?.soundName;
+          const sound = (assignedName && sounds.find(s => s.name === assignedName)) || defaultSound;
+          uniqueSounds.set(sound.name, sound);
+          trackEntries.push({ track, idx, sound });
         }
 
-        if (rawNotes.length === 0) {
-          if (statusEl) statusEl.textContent = 'No notes found in selected track.';
+        const decodedBuffers = new Map();
+        await Promise.all([...uniqueSounds.values()].map(async s => {
+          decodedBuffers.set(s.name, await getMidiSoundBuffer(s, context));
+        }));
+
+        const MAX_NOTE_DURATION = 1.8;
+        const speed = Number($('midi-tempo')?.value) || 1;
+        const octaveOffset = Number($('midi-octave')?.value) || 0;
+        const events = [];
+
+        for (const { track, idx, sound } of trackEntries) {
+          const buffer = decodedBuffers.get(sound.name);
+          if (!buffer) continue;
+          const rawNotes = [...track.notes].sort((a, b) => a.time - b.time);
+
+          // Collapse simultaneous chord notes (within 25ms) per track to highest melody note
+          // so each track stays clear and recognizable instead of garbled mud.
+          const trackNotes = [];
+          for (const n of rawNotes) {
+            const prev = trackNotes[trackNotes.length - 1];
+            if (prev && Math.abs(n.time - prev.time) < 0.025) {
+              if (n.midi > prev.midi) trackNotes[trackNotes.length - 1] = n;
+            } else {
+              trackNotes.push(n);
+            }
+          }
+          if (trackNotes.length === 0) continue;
+
+          // Auto-center pitch around this track's median note (snapped to octaves)
+          const sortedMidis = trackNotes.map(n => n.midi).sort((a, b) => a - b);
+          const medianMidi = sortedMidis[Math.floor(sortedMidis.length / 2)] || 60;
+          const autoOctaveShift = Math.round((medianMidi - 60) / 12) * 12;
+          const baseMidi = 60 + autoOctaveShift;
+
+          for (let i = 0; i < trackNotes.length; i++) {
+            const note = trackNotes[i];
+            const nextNote = trackNotes[i + 1];
+            const gapToNext = nextNote
+              ? Math.max(0.05, (nextNote.time - note.time) / speed - 0.015)
+              : MAX_NOTE_DURATION;
+            events.push({
+              time: note.time,
+              duration: note.duration,
+              midi: note.midi,
+              velocity: note.velocity,
+              trackIdx: idx,
+              buffer,
+              baseMidi,
+              gapToNext
+            });
+          }
+        }
+
+        if (events.length === 0) {
+          if (statusEl) statusEl.textContent = 'No playable notes found.';
           if (playBtn) playBtn.disabled = false;
           return;
         }
 
-        rawNotes.sort((a, b) => a.time - b.time);
-
-        // Collapse simultaneous chord notes (within 25ms) to the highest melody note
-        // so soundboard clips stay clear and recognizable instead of garbled mud.
-        const notes = [];
-        for (const n of rawNotes) {
-          const prev = notes[notes.length - 1];
-          if (prev && Math.abs(n.time - prev.time) < 0.025) {
-            if (n.midi > prev.midi) notes[notes.length - 1] = n;
-          } else {
-            notes.push(n);
-          }
-        }
-
-        // Auto-center pitch around the track's median note (snapped to octaves)
-        const sortedMidis = notes.map(n => n.midi).sort((a, b) => a - b);
-        const medianMidi = sortedMidis[Math.floor(sortedMidis.length / 2)] || 60;
-        const autoOctaveShift = Math.round((medianMidi - 60) / 12) * 12;
-
-        const speed = Number($('midi-tempo')?.value) || 1;
-        const octaveOffset = Number($('midi-octave')?.value) || 0;
-        const baseMidi = 60 + autoOctaveShift;
+        events.sort((a, b) => a.time - b.time);
 
         const limiter = context.createDynamicsCompressor();
         limiter.threshold.value = -10;
         limiter.ratio.value = 12;
         midiMasterGain = context.createGain();
-        midiMasterGain.gain.value = 0.7 * effectiveVolume();
+        midiMasterGain.gain.value = (0.7 / Math.sqrt(trackEntries.length)) * effectiveVolume();
         midiMasterGain.connect(limiter);
         limiter.connect(context.destination);
 
         const startAt = context.currentTime + 0.08;
-        const MAX_NOTE_DURATION = 0.65;
-        let noteIdx = 0;
-        let prevStop = null;
+        let eventIdx = 0;
+        const prevStopByTrack = new Map();
 
         const scheduleWindow = () => {
           if (!midiPlaying) return;
           const horizon = context.currentTime + 0.9;
-          while (noteIdx < notes.length) {
-            const note = notes[noteIdx];
-            const when = startAt + note.time / speed;
+          while (eventIdx < events.length) {
+            const ev = events[eventIdx];
+            const when = startAt + ev.time / speed;
             if (when > horizon) break;
-            noteIdx++;
+            eventIdx++;
 
-            // Cap duration so it ends cleanly before the next note starts
-            const nextNote = notes[noteIdx];
-            const gapToNext = nextNote ? Math.max(0.05, (nextNote.time - note.time) / speed - 0.015) : MAX_NOTE_DURATION;
-            const dur = Math.max(0.05, Math.min(note.duration / speed, buffer.duration, MAX_NOTE_DURATION, gapToNext));
+            const dur = Math.max(
+              0.05,
+              Math.min(ev.duration / speed, ev.buffer.duration, MAX_NOTE_DURATION, ev.gapToNext)
+            );
 
+            const prevStop = prevStopByTrack.get(ev.trackIdx);
             if (prevStop) prevStop(when);
 
-            const semitones = note.midi - baseMidi + octaveOffset * 12;
+            const semitones = ev.midi - ev.baseMidi + octaveOffset * 12;
             const rate = Math.max(0.25, Math.min(4, Math.pow(2, semitones / 12)));
 
             const src = context.createBufferSource();
-            src.buffer = buffer;
+            src.buffer = ev.buffer;
             src.playbackRate.value = rate;
 
             const env = context.createGain();
-            const vel = Math.max(0.2, Math.min(1, note.velocity || 0.85));
+            const vel = Math.max(0.2, Math.min(1, ev.velocity || 0.85));
             env.gain.setValueAtTime(0.001, when);
             env.gain.linearRampToValueAtTime(vel, when + 0.008);
             env.gain.setValueAtTime(vel, when + Math.max(0.01, dur - 0.03));
@@ -1984,17 +2130,17 @@
               try { env.disconnect(); } catch (_) {}
             };
 
-            prevStop = (cutAt) => {
+            prevStopByTrack.set(ev.trackIdx, (cutAt) => {
               if (cutAt < when + dur) {
                 env.gain.cancelScheduledValues(cutAt);
                 env.gain.setValueAtTime(vel, cutAt);
                 env.gain.exponentialRampToValueAtTime(0.001, cutAt + 0.02);
                 try { src.stop(cutAt + 0.025); } catch (_) {}
               }
-            };
+            });
           }
 
-          if (noteIdx >= notes.length) {
+          if (eventIdx >= events.length) {
             clearInterval(midiSchedulerTimer);
             midiSchedulerTimer = null;
           }
@@ -2005,24 +2151,27 @@
           playBtn.disabled = false;
           playBtn.textContent = '■ Stop Song';
         }
-        const lastNote = notes[notes.length - 1];
-        const totalSec = (lastNote.time + Math.min(lastNote.duration, MAX_NOTE_DURATION)) / speed;
-        if (statusEl) statusEl.textContent = `Playing ${notes.length} notes (${Math.round(totalSec)}s) with "${sound.name}"`;
-        setPlaybackLabel(`🎹 ${sound.name}`);
+        const lastEv = events[events.length - 1];
+        const totalSec = (lastEv.time + Math.min(lastEv.duration, MAX_NOTE_DURATION)) / speed;
+        const soundLabel = uniqueSounds.size === 1
+          ? `"${[...uniqueSounds.values()][0].name}"`
+          : `${uniqueSounds.size} sounds across ${trackEntries.length} tracks`;
+        if (statusEl) statusEl.textContent = `Playing ${events.length} notes (${Math.round(totalSec)}s) with ${soundLabel}`;
+        setPlaybackLabel(uniqueSounds.size === 1 ? `🎹 ${[...uniqueSounds.values()][0].name}` : `🎹 ${trackEntries.length} MIDI tracks`);
 
         scheduleWindow();
         midiSchedulerTimer = setInterval(scheduleWindow, 200);
 
         midiEndTimer = setTimeout(() => {
           stopMidi();
-          if (statusEl) statusEl.textContent = `Finished (${notes.length} notes)`;
+          if (statusEl) statusEl.textContent = `Finished (${events.length} notes)`;
           updatePlayingUI();
         }, totalSec * 1000 + 250);
       } catch (error) {
         console.error('MIDI playback error:', error);
         stopMidi();
         if (playBtn) playBtn.disabled = false;
-        if (statusEl) statusEl.textContent = `Could not decode "${sound.name}" for Song Maker.`;
+        if (statusEl) statusEl.textContent = 'Could not decode sound(s) for MIDI Upload.';
       }
     };
 
@@ -2051,33 +2200,40 @@
         stopMidi();
         const bytes = await file.arrayBuffer();
         parsedMidi = new window.Midi(bytes);
+        midiTrackSettings.clear();
         if (trackSelect) {
           trackSelect.replaceChildren();
           const allOpt = document.createElement('option');
           allOpt.value = 'all';
-          allOpt.textContent = 'All tracks';
+          allOpt.textContent = 'All enabled tracks';
           trackSelect.appendChild(allOpt);
-          let defaultTrack = 'all';
+          let nonEmptyCount = 0;
+          let firstNonDrum = 'all';
           parsedMidi.tracks.forEach((track, idx) => {
             if (!track.notes || track.notes.length === 0) return;
+            nonEmptyCount++;
+            midiTrackSettings.set(idx, { enabled: track.channel !== 9, soundName: '' });
             const opt = document.createElement('option');
             opt.value = String(idx);
             const label = track.name || track.instrument?.name || `Track ${idx + 1}`;
             opt.textContent = `${label} (${track.notes.length} notes)`;
             trackSelect.appendChild(opt);
-            if (defaultTrack === 'all' && track.channel !== 9) {
-              defaultTrack = String(idx);
+            if (firstNonDrum === 'all' && track.channel !== 9) {
+              firstNonDrum = String(idx);
             }
           });
-          trackSelect.value = defaultTrack;
+          trackSelect.value = nonEmptyCount > 1 ? 'all' : firstNonDrum;
           trackSelect.disabled = false;
         }
+        renderMidiTrackSounds();
         const totalNotes = parsedMidi.tracks.reduce((sum, t) => sum + t.notes.length, 0);
         if (statusEl) statusEl.textContent = `Loaded "${file.name}" (${totalNotes} notes)`;
         if (playBtn) playBtn.disabled = totalNotes === 0;
       } catch (error) {
         console.error('Failed to parse MIDI:', error);
         parsedMidi = null;
+        midiTrackSettings.clear();
+        renderMidiTrackSounds();
         if (statusEl) statusEl.textContent = 'Invalid MIDI file.';
         if (playBtn) playBtn.disabled = true;
       }
