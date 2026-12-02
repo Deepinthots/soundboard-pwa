@@ -1137,7 +1137,7 @@ h1 {
   box-shadow: inset 0 0 0 1px rgba(8,10,9,.45);
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
   cursor: pointer;
   user-select: none;
   touch-action: none;
@@ -1146,25 +1146,132 @@ h1 {
   background: #8fd4bc;
 }
 .pr-note-handle {
-  width: 8px;
+  width: 6px;
   height: 100%;
   flex-shrink: 0;
   cursor: ew-resize;
-  border-radius: 0 4px 4px 0;
-  background: rgba(8,10,9,.28);
+  background: rgba(8,10,9,.26);
   display: flex;
   align-items: center;
   justify-content: center;
 }
+.pr-note-handle.left {
+  border-radius: 4px 0 0 4px;
+}
+.pr-note-handle.right {
+  border-radius: 0 4px 4px 0;
+}
 .pr-note-handle::after {
   content: "";
-  width: 2px;
-  height: 10px;
-  border-left: 1px solid rgba(255,255,255,.65);
-  border-right: 1px solid rgba(255,255,255,.65);
+  width: 1px;
+  height: 9px;
+  border-left: 1px solid rgba(255,255,255,.7);
 }
 .pr-note-handle:hover {
-  background: rgba(8,10,9,.48);
+  background: rgba(8,10,9,.5);
+}
+
+/* Studio split-screen mode */
+body.studio-open main {
+  display: grid;
+  grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
+  gap: 0 14px;
+  align-items: start;
+}
+body.studio-open .header {
+  grid-column: 1 / -1;
+}
+body.studio-open .archives-workbench,
+body.studio-open #midi-panel {
+  display: none !important;
+}
+body.studio-open .controls {
+  grid-column: 1;
+  grid-row: 2;
+  margin-bottom: 8px;
+}
+body.studio-open .sounds-toolbar {
+  grid-column: 1;
+  grid-row: 3;
+  margin-bottom: 8px;
+}
+body.studio-open #sounds-container {
+  grid-column: 1;
+  grid-row: 4;
+  grid-template-columns: 1fr;
+  max-height: calc(100vh - 210px);
+  overflow-y: auto;
+  padding-right: 4px;
+  align-content: start;
+}
+body.studio-open #piano-panel {
+  grid-column: 2;
+  grid-row: 2 / 5;
+  margin-bottom: 0;
+}
+@media (max-width: 960px) {
+  body.studio-open main {
+    grid-template-columns: 1fr;
+  }
+  body.studio-open .controls,
+  body.studio-open .sounds-toolbar,
+  body.studio-open #sounds-container,
+  body.studio-open #piano-panel {
+    grid-column: 1;
+    grid-row: auto;
+  }
+  body.studio-open #sounds-container {
+    max-height: 280px;
+    margin-bottom: 12px;
+  }
+}
+
+.studio-dropzone {
+  margin-top: 10px;
+  padding: 14px;
+  border: 1px dashed #3b4b41;
+  border-radius: 8px;
+  background: #0d100f;
+  color: var(--muted);
+  font-size: .78rem;
+  text-align: center;
+  transition: border-color .15s, background .15s, color .15s;
+}
+.studio-dropzone.drag-over {
+  border-color: var(--accent-light);
+  background: var(--hover);
+  color: var(--text);
+}
+.studio-tracks {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 10px;
+}
+.studio-track {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #0d100f;
+  padding: 8px 10px;
+}
+.studio-track-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.studio-track-title {
+  font-size: .82rem;
+  font-weight: 600;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.studio-track-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 </style>
 
@@ -1388,40 +1495,32 @@ h1 {
         <option value="favorites">Sort: Favorites First</option>
       </select>
       <button type="button" id="random-sound-btn" class="toolbar-btn" title="Play a random sound">🎲 Random</button>
-      <button type="button" id="piano-toggle-btn" class="toolbar-btn" aria-pressed="false" title="Play any sound as a piano roll">🎹 Piano</button>
+      <button type="button" id="piano-toggle-btn" class="toolbar-btn" aria-pressed="false" title="Open multi-track Piano Roll Studio">🎹 Studio</button>
       <button type="button" id="midi-toggle-btn" class="toolbar-btn" aria-pressed="false" title="Upload a MIDI file and play it using any sound on the board">🎼 MIDI Upload</button>
     </div>
   </div>
 
-  <section id="piano-panel" class="midi-panel" hidden aria-label="Piano Roll">
+  <section id="piano-panel" class="midi-panel" hidden aria-label="Studio">
     <div class="midi-panel-header">
-      <h2>Piano Roll</h2>
-      <span id="piano-status" class="midi-status">Click to add/remove notes · Drag right edge to stretch</span>
+      <h2>Studio</h2>
+      <span id="piano-status" class="midi-status">1/8-note snap · Drag either edge of a note to resize</span>
     </div>
     <div class="midi-controls">
-      <select id="piano-sound-select" class="filter-select" aria-label="Piano sound"></select>
-      <label class="midi-inline-label" for="piano-octave">
-        Octave
-        <select id="piano-octave" class="filter-select" aria-label="Piano octave shift">
-          <option value="-1">-1</option>
-          <option value="0" selected>0</option>
-          <option value="1">+1</option>
-        </select>
-      </label>
+      <select id="piano-sound-select" class="filter-select" aria-label="Add sound to Studio"></select>
+      <button type="button" id="studio-add-btn" class="pitch-reset">+ Add track</button>
       <label class="midi-inline-label" for="piano-bpm">
         BPM
-        <input id="piano-bpm" class="effect-value-input" type="number" min="40" max="240" step="1" value="120" aria-label="Piano roll BPM">
+        <input id="piano-bpm" class="effect-value-input" type="number" min="40" max="240" step="1" value="120" aria-label="Studio BPM">
       </label>
       <button type="button" id="piano-play-btn" class="midi-play-btn">▶ Play</button>
-      <button type="button" id="piano-live-btn" class="overlap-toggle" aria-pressed="false" title="Play notes live with keyboard (A-K &amp; W,E,T,Y,U)">
-        <span class="toggle-dot" aria-hidden="true"></span>Live Keys
-      </button>
-      <button type="button" id="piano-clear-btn" class="pitch-reset">Clear</button>
+      <button type="button" id="piano-pause-btn" class="pitch-reset" disabled>⏸ Pause</button>
+      <button type="button" id="piano-stop-btn" class="pitch-reset" disabled>■ Stop</button>
+      <button type="button" id="piano-clear-btn" class="pitch-reset">Clear all</button>
+      <button type="button" id="studio-close-btn" class="pitch-reset">Close</button>
     </div>
-    <div class="pr-wrap">
-      <div id="piano-grid" class="pr-grid" role="grid" aria-label="16-step piano roll"></div>
-    </div>
-    <p class="numpad-hint">Live Keys: White keys (C4–C5) = A S D F G H J K · Sharps (C#4–A#4) = W E T Y U · Drag any sound onto this panel to swap instruments</p>
+    <div id="studio-dropzone" class="studio-dropzone">Drag any sound from the left into Studio to add a Piano Roll track</div>
+    <div id="studio-tracks" class="studio-tracks"></div>
+    <p class="numpad-hint">Live Keys: White keys (C4–C5) = A S D F G H J K · Sharps (C#4–A#4) = W E T Y U · Toggle “Live Keys” on any track to play it live</p>
   </section>
 
   <section id="midi-panel" class="midi-panel" hidden aria-label="MIDI Upload">
