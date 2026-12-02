@@ -974,6 +974,11 @@ h1 {
   border: 1px solid var(--border);
   border-radius: 9px;
   background: var(--panel);
+  transition: border-color .15s, background .15s;
+}
+.midi-panel.drag-over {
+  border-color: var(--accent-light);
+  background: var(--hover);
 }
 .midi-panel[hidden] {
   display: none !important;
@@ -1357,7 +1362,7 @@ h1 {
   <section id="piano-panel" class="midi-panel" hidden aria-label="Piano Roll">
     <div class="midi-panel-header">
       <h2>Piano Roll</h2>
-      <span id="piano-status" class="midi-status">Click grid cells to place notes · Live Keys: A S D F G H J K (sharps: W E T Y U)</span>
+      <span id="piano-status" class="midi-status">Drag any sound here or pick one · Live Keys: A S D F G H J K (sharps: W E T Y U)</span>
     </div>
     <div class="midi-controls">
       <select id="piano-sound-select" class="filter-select" aria-label="Piano sound"></select>
@@ -1371,12 +1376,16 @@ h1 {
       </label>
       <label class="midi-inline-label" for="piano-bpm">
         BPM
-        <select id="piano-bpm" class="filter-select" aria-label="Piano roll BPM">
-          <option value="90">90</option>
-          <option value="110">110</option>
-          <option value="120" selected>120</option>
-          <option value="140">140</option>
-          <option value="160">160</option>
+        <input id="piano-bpm" class="effect-value-input" type="number" min="40" max="240" step="1" value="120" aria-label="Piano roll BPM">
+      </label>
+      <label class="midi-inline-label" for="piano-sustain">
+        Note Length
+        <select id="piano-sustain" class="filter-select" aria-label="Note sustain length">
+          <option value="0.2">Snappy (0.2s)</option>
+          <option value="1step" selected>1 Step</option>
+          <option value="2step">2 Steps</option>
+          <option value="4step">4 Steps (Long)</option>
+          <option value="1.5">Sustained (1.5s)</option>
         </select>
       </label>
       <button type="button" id="piano-play-btn" class="midi-play-btn">▶ Play</button>

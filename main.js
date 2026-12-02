@@ -2029,6 +2029,41 @@
       }
     });
 
+    for (const [panelId, selectId, statusId] of [
+      ['piano-panel', 'piano-sound-select', 'piano-status'],
+      ['midi-panel', 'midi-sound-select', 'midi-status']
+    ]) {
+      const panelEl = $(panelId);
+      if (!panelEl) continue;
+      panelEl.addEventListener('dragover', event => {
+        if (!event.dataTransfer) return;
+        const types = Array.from(event.dataTransfer.types);
+        if (!types.includes(NUMPAD_SOUND_TYPE) && !types.includes('text/plain')) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'copy';
+        panelEl.classList.add('drag-over');
+      });
+      panelEl.addEventListener('dragleave', event => {
+        if (!panelEl.contains(event.relatedTarget)) {
+          panelEl.classList.remove('drag-over');
+        }
+      });
+      panelEl.addEventListener('drop', event => {
+        const transfer = event.dataTransfer;
+        if (!transfer) return;
+        const name = transfer.getData(NUMPAD_SOUND_TYPE) || transfer.getData('text/plain');
+        if (!name || !sounds.some(s => s.name === name)) return;
+        event.preventDefault();
+        panelEl.classList.remove('drag-over');
+        const sel = $(selectId);
+        if (sel) sel.value = name;
+        const st = $(statusId);
+        if (st && panelId === 'piano-panel') {
+          st.textContent = `Sound: "${name}" · Live Keys: A S D F G H J K (sharps: W E T Y U)`;
+        }
+      });
+    }
+
     const pianoGrid = $('piano-grid');
     if (pianoGrid) {
       const STEPS = 16;
@@ -2049,16 +2084,38 @@
       ];
       const prPattern = prRows.map(() => Array(STEPS).fill(false));
       const keyButtonsByLetter = new Map();
+      const heldLiveVoices = new Map();
       const stepCells = Array.from({ length: STEPS }, () => []);
 
-      const playPianoNote = async (midi, durationSec = 0.35) => {
+      const getPianoBpm = () => {
+        const input = $('piano-bpm');
+        const raw = Number(input?.value);
+        const clamped = Number.isFinite(raw) ? Math.max(40, Math.min(240, Math.round(raw))) : 120;
+        if (input && document.activeElement !== input) input.value = String(clamped);
+        return clamped;
+      };
+
+      const getPianoSustainSec = () => {
+        const val = $('piano-sustain')?.value || '1step';
+        const bpm = getPianoBpm();
+        const stepSec = 60 / bpm / 4;
+        if (val === '1step') return Math.max(0.08, stepSec * 1.1);
+        if (val === '2step') return Math.max(0.12, stepSec * 2.1);
+        if (val === '4step') return Math.max(0.2, stepSec * 4.1);
+        const num = Number(val);
+        return Number.isFinite(num) && num > 0 ? num : stepSec;
+      };
+
+      const playPianoNote = async (midi, durationSec = null, holdControl = null) => {
         const soundName = $('piano-sound-select')?.value;
         const sound = sounds.find(s => s.name === soundName) || sounds[0];
         if (!sound || !window.Tone || !Tone.getContext) return;
         try {
           await Tone.start();
+          if (holdControl?.released) return;
           const context = Tone.getContext().rawContext;
           const buffer = await getMidiSoundBuffer(sound, context);
+          if (holdControl?.released) return;
           const octaveShift = Number($('piano-octave')?.value) || 0;
           const semitones = midi - 60 + octaveShift * 12;
           const rate = Math.max(0.125, Math.min(8, Math.pow(2, semitones / 12)));
@@ -2069,20 +2126,30 @@
           const env = context.createGain();
           const now = context.currentTime;
           const vol = Math.max(0.001, 0.72 * effectiveVolume());
-          const dur = Math.min(buffer.duration, durationSec);
+          const targetDur = durationSec ?? getPianoSustainSec();
+          const dur = Math.min(buffer.duration, targetDur);
           env.gain.setValueAtTime(0.001, now);
           env.gain.linearRampToValueAtTime(vol, now + 0.008);
-          env.gain.setValueAtTime(vol, now + Math.max(0.01, dur - 0.04));
-          env.gain.exponentialRampToValueAtTime(0.001, now + dur + 0.02);
+          env.gain.setValueAtTime(vol, now + Math.max(0.01, dur - 0.05));
+          env.gain.exponentialRampToValueAtTime(0.001, now + dur + 0.03);
           src.connect(env);
           env.connect(context.destination);
           src.start(now);
-          src.stop(now + dur + 0.03);
+          src.stop(now + dur + 0.04);
           activeMidiNodes.add(src);
           src.onended = () => {
             activeMidiNodes.delete(src);
             try { env.disconnect(); } catch (_) {}
           };
+          if (holdControl) {
+            holdControl.stop = () => {
+              const t = context.currentTime;
+              env.gain.cancelScheduledValues(t);
+              env.gain.setValueAtTime(Math.max(0.001, env.gain.value), t);
+              env.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
+              try { src.stop(t + 0.09); } catch (_) {}
+            };
+          }
         } catch (error) {
           console.warn('Piano roll note error:', error);
         }
@@ -2101,10 +2168,17 @@
         keyBtn.addEventListener('pointerdown', event => {
           event.preventDefault();
           keyBtn.classList.add('active');
-          playPianoNote(row.midi, 0.55);
-          const up = () => keyBtn.classList.remove('active');
+          const hold = { released: false, stop: null };
+          playPianoNote(row.midi, 2.5, hold);
+          const up = () => {
+            if (hold.released) return;
+            hold.released = true;
+            keyBtn.classList.remove('active');
+            if (hold.stop) hold.stop();
+          };
           keyBtn.addEventListener('pointerup', up, { once: true });
           keyBtn.addEventListener('pointerleave', up, { once: true });
+          keyBtn.addEventListener('pointercancel', up, { once: true });
         });
         keyButtonsByLetter.set(row.key.toLowerCase(), { btn: keyBtn, midi: row.midi });
         pianoGrid.appendChild(keyBtn);
@@ -2121,7 +2195,7 @@
             prPattern[rIdx][c] = !prPattern[rIdx][c];
             cell.classList.toggle('on', prPattern[rIdx][c]);
             cell.setAttribute('aria-pressed', String(prPattern[rIdx][c]));
-            if (prPattern[rIdx][c]) playPianoNote(row.midi, 0.3);
+            if (prPattern[rIdx][c]) playPianoNote(row.midi);
           });
           stepCells[c].push(cell);
           pianoGrid.appendChild(cell);
@@ -2150,11 +2224,11 @@
           document.querySelectorAll('.pr-cell.playhead').forEach(el => el.classList.remove('playhead'));
           for (const cell of stepCells[step]) cell.classList.add('playhead');
           for (let r = 0; r < prRows.length; r++) {
-            if (prPattern[r][step]) playPianoNote(prRows[r].midi, 0.35);
+            if (prPattern[r][step]) playPianoNote(prRows[r].midi);
           }
           step = (step + 1) % STEPS;
         };
-        const bpm = Number($('piano-bpm')?.value) || 120;
+        const bpm = getPianoBpm();
         const stepMs = (60 / bpm / 4) * 1000;
         tick();
         pianoRollTimer = setInterval(tick, stepMs);
@@ -2162,6 +2236,7 @@
 
       $('piano-play-btn')?.addEventListener('click', startPianoRoll);
       $('piano-bpm')?.addEventListener('change', () => {
+        getPianoBpm();
         if (pianoRollPlaying) {
           stopPianoRoll();
           startPianoRoll();
@@ -2193,16 +2268,26 @@
             target instanceof HTMLTextAreaElement ||
             target instanceof HTMLSelectElement ||
             target?.isContentEditable) return;
-        const entry = keyButtonsByLetter.get(event.key.toLowerCase());
+        const letter = event.key.toLowerCase();
+        const entry = keyButtonsByLetter.get(letter);
         if (!entry) return;
         event.preventDefault();
         entry.btn.classList.add('active');
-        playPianoNote(entry.midi, 0.55);
+        const hold = { released: false, stop: null };
+        heldLiveVoices.set(letter, hold);
+        playPianoNote(entry.midi, 2.5, hold);
       });
 
       document.addEventListener('keyup', event => {
-        const entry = keyButtonsByLetter.get(event.key.toLowerCase());
+        const letter = event.key.toLowerCase();
+        const entry = keyButtonsByLetter.get(letter);
         if (entry) entry.btn.classList.remove('active');
+        const hold = heldLiveVoices.get(letter);
+        if (hold) {
+          heldLiveVoices.delete(letter);
+          hold.released = true;
+          if (hold.stop) hold.stop();
+        }
       });
     }
 
