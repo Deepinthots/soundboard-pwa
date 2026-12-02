@@ -628,7 +628,7 @@
   }
 
   function setVoiceFilter(value) {
-    if (!['off', 'wobble'].includes(value)) return;
+    if (!['off', 'wobble', 'chorus', 'underwater', 'walkie', 'tremolo', 'alien'].includes(value)) return;
     voiceFilter = value;
     if ($('voice-filter')) $('voice-filter').value = value;
     // Rebuild the routing at the next play; avoids unsafe graph rewiring.
@@ -693,7 +693,6 @@
     // The original sound remains audible for clarity.
     if (voiceFilter === 'wobble') {
       // Gentle wow/flutter: ~2 ms delay modulation, blended with clean.
-      // Previously 8 ms, which made the original sound unrecognizable.
       const clean = node(context.createGain());
       clean.gain.value = 0.45;
       const vibrato = node(context.createDelay(0.05));
@@ -710,6 +709,122 @@
       const mix = node(context.createGain());
       connect(input, clean); clean.connect(mix);
       connect(input, vibrato); vibrato.connect(warped); warped.connect(mix);
+      input = mix;
+    } else if (voiceFilter === 'chorus') {
+      const mix = node(context.createGain());
+      const clean = node(context.createGain());
+      clean.gain.value = 0.5;
+      connect(input, clean); clean.connect(mix);
+
+      const voices = [
+        { delay: 0.018, rate: 0.8, depth: 0.003, gain: 0.38 },
+        { delay: 0.031, rate: 1.35, depth: 0.004, gain: 0.38 }
+      ];
+      for (const v of voices) {
+        const d = node(context.createDelay(0.1));
+        d.delayTime.value = v.delay;
+        const lfo = context.createOscillator();
+        lfo.type = 'sine';
+        lfo.frequency.value = v.rate;
+        const depth = node(context.createGain());
+        depth.gain.value = v.depth;
+        lfo.connect(depth); depth.connect(d.delayTime);
+        lfo.start(); oscillators.push(lfo);
+        const vg = node(context.createGain());
+        vg.gain.value = v.gain;
+        connect(input, d); d.connect(vg); vg.connect(mix);
+      }
+      input = mix;
+    } else if (voiceFilter === 'underwater') {
+      const lp1 = node(context.createBiquadFilter());
+      lp1.type = 'lowpass';
+      lp1.frequency.value = 420;
+      lp1.Q.value = 2.4;
+      const lp2 = node(context.createBiquadFilter());
+      lp2.type = 'lowpass';
+      lp2.frequency.value = 480;
+      lp2.Q.value = 1.2;
+      const lfo = context.createOscillator();
+      lfo.type = 'sine';
+      lfo.frequency.value = 0.65;
+      const depth = node(context.createGain());
+      depth.gain.value = 120;
+      lfo.connect(depth); depth.connect(lp1.frequency);
+      lfo.start(); oscillators.push(lfo);
+      const boost = node(context.createGain());
+      boost.gain.value = 1.35;
+      connect(input, lp1);
+      lp1.connect(lp2);
+      lp2.connect(boost);
+      input = boost;
+    } else if (voiceFilter === 'walkie') {
+      const hp = node(context.createBiquadFilter());
+      hp.type = 'highpass';
+      hp.frequency.value = 380;
+      const bp = node(context.createBiquadFilter());
+      bp.type = 'bandpass';
+      bp.frequency.value = 1450;
+      bp.Q.value = 1.6;
+      const shaper = node(context.createWaveShaper());
+      const samples = 256;
+      const curve = new Float32Array(samples);
+      for (let i = 0; i < samples; i++) {
+        const x = (i * 2) / samples - 1;
+        curve[i] = Math.tanh(x * 3.5);
+      }
+      shaper.curve = curve;
+      shaper.oversample = '2x';
+      const outGain = node(context.createGain());
+      outGain.gain.value = 1.45;
+      connect(input, hp);
+      hp.connect(bp);
+      bp.connect(shaper);
+      shaper.connect(outGain);
+      input = outGain;
+    } else if (voiceFilter === 'tremolo') {
+      const tremGain = node(context.createGain());
+      tremGain.gain.value = 0.55;
+      const lfo = context.createOscillator();
+      lfo.type = 'sine';
+      lfo.frequency.value = 9.5;
+      const depth = node(context.createGain());
+      depth.gain.value = 0.45;
+      lfo.connect(depth); depth.connect(tremGain.gain);
+      lfo.start(); oscillators.push(lfo);
+      connect(input, tremGain);
+      input = tremGain;
+    } else if (voiceFilter === 'alien') {
+      const mix = node(context.createGain());
+      const clean = node(context.createGain());
+      clean.gain.value = 0.5;
+      connect(input, clean); clean.connect(mix);
+
+      const ap1 = node(context.createBiquadFilter());
+      const ap2 = node(context.createBiquadFilter());
+      const ap3 = node(context.createBiquadFilter());
+      [ap1, ap2, ap3].forEach((ap, idx) => {
+        ap.type = 'allpass';
+        ap.Q.value = 4.0;
+        ap.frequency.value = [420, 950, 1850][idx];
+      });
+      const lfo = context.createOscillator();
+      lfo.type = 'sine';
+      lfo.frequency.value = 1.6;
+      const depth = node(context.createGain());
+      depth.gain.value = 340;
+      lfo.connect(depth);
+      depth.connect(ap1.frequency);
+      depth.connect(ap2.frequency);
+      depth.connect(ap3.frequency);
+      lfo.start(); oscillators.push(lfo);
+
+      const wet = node(context.createGain());
+      wet.gain.value = 0.55;
+      connect(input, ap1);
+      ap1.connect(ap2);
+      ap2.connect(ap3);
+      ap3.connect(wet);
+      wet.connect(mix);
       input = mix;
     }
 
