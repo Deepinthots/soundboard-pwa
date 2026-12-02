@@ -39,12 +39,15 @@
   const pendingTails = new Set();
   const activeInstances = new Set();
 
-  const VOLUME_STORAGE_KEY = 'archives-volume-level-v1';
-  let volumeLevel = 100;
+  const VOLUME_STORAGE_KEY = 'archives-volume-level-v2';
+  let volumeLevel = 50;
   let muted = false;
   try {
-    const storedVol = Number(localStorage.getItem(VOLUME_STORAGE_KEY));
-    if (Number.isFinite(storedVol)) volumeLevel = Math.max(0, Math.min(100, Math.round(storedVol)));
+    const rawVol = localStorage.getItem(VOLUME_STORAGE_KEY);
+    if (rawVol !== null) {
+      const storedVol = Number(rawVol);
+      if (Number.isFinite(storedVol)) volumeLevel = Math.max(0, Math.min(100, Math.round(storedVol)));
+    }
   } catch (error) {
     console.warn('Volume preference unavailable:', error);
   }
