@@ -2262,6 +2262,8 @@
       wrap.appendChild(grid);
       card.appendChild(wrap);
 
+      let justResized = false;
+
       const renderNoteInCell = (rIdx, c) => {
         const cell = track.rowCells[rIdx][c];
         cell.querySelector('.pr-note')?.remove();
@@ -2298,10 +2300,11 @@
             }
           }
           const origLeft = track.rowCells[rIdx][startCol].getBoundingClientRect().left;
+          const origStart = startCol;
 
           const onMove = moveEvent => {
             const deltaCols = Math.round((moveEvent.clientX - origLeft) / cellWidth);
-            const nextStart = Math.max(minStart, Math.min(endCol - 1, c + deltaCols));
+            const nextStart = Math.max(minStart, Math.min(endCol - 1, origStart + deltaCols));
             if (nextStart !== startCol) {
               track.pattern[rIdx][startCol] = 0;
               renderNoteInCell(rIdx, startCol);
@@ -2316,6 +2319,8 @@
             document.removeEventListener('pointermove', onMove);
             document.removeEventListener('pointerup', onUp);
             document.removeEventListener('pointercancel', onUp);
+            justResized = true;
+            setTimeout(() => { justResized = false; }, 50);
             saveStudioState();
             playStudioNote(track.soundName, track.octave, prRows[rIdx].midi, currentLen * getStepSec() * 1.05);
           };
@@ -2354,6 +2359,8 @@
             document.removeEventListener('pointermove', onMove);
             document.removeEventListener('pointerup', onUp);
             document.removeEventListener('pointercancel', onUp);
+            justResized = true;
+            setTimeout(() => { justResized = false; }, 50);
             saveStudioState();
             playStudioNote(track.soundName, track.octave, prRows[rIdx].midi, currentLen * getStepSec() * 1.05);
           };
@@ -2365,6 +2372,7 @@
 
         noteEl.addEventListener('click', event => {
           event.stopPropagation();
+          if (justResized) return;
           track.pattern[rIdx][c] = 0;
           renderNoteInCell(rIdx, c);
           saveStudioState();
@@ -2420,6 +2428,7 @@
           cell.setAttribute('aria-label', `${soundName} ${row.name} step ${c + 1}`);
           cell.setAttribute('aria-pressed', 'false');
           const toggleCell = () => {
+            if (justResized) return;
             const owner = isCoveredByNote(rIdx, c);
             if (owner !== -1) {
               track.pattern[rIdx][owner] = 0;
