@@ -585,6 +585,10 @@
       if (inst.routing) applyVolumeLevel(inst.routing);
       else if (inst.audio) inst.audio.volume = effectiveVolume();
     }
+    if (midiMasterGain && window.Tone && Tone.getContext) {
+      const ctx = Tone.getContext().rawContext;
+      midiMasterGain.gain.setTargetAtTime(0.65 * effectiveVolume(), ctx.currentTime, 0.015);
+    }
     try { localStorage.setItem(VOLUME_STORAGE_KEY, String(volumeLevel)); }
     catch (_) { /* Settings still work without storage. */ }
   }
@@ -592,7 +596,7 @@
   function toggleMute() {
     if (muted || volumeLevel === 0) {
       muted = false;
-      if (volumeLevel === 0) volumeLevel = 100;
+      if (volumeLevel === 0) volumeLevel = 50;
     } else {
       muted = true;
     }
@@ -600,6 +604,10 @@
     for (const inst of activeInstances) {
       if (inst.routing) applyVolumeLevel(inst.routing);
       else if (inst.audio) inst.audio.volume = effectiveVolume();
+    }
+    if (midiMasterGain && window.Tone && Tone.getContext) {
+      const ctx = Tone.getContext().rawContext;
+      midiMasterGain.gain.setTargetAtTime(0.65 * effectiveVolume(), ctx.currentTime, 0.015);
     }
   }
 
@@ -901,9 +909,34 @@
     if (inst.effect) inst.effect.dispose();
   }
 
+  let parsedMidi = null;
+  let midiPlaying = false;
+  let midiEndTimer = null;
+  let midiMasterGain = null;
+  const activeMidiNodes = new Set();
+  const decodedBufferCache = new Map();
+
+  function stopMidi() {
+    midiPlaying = false;
+    clearTimeout(midiEndTimer);
+    midiEndTimer = null;
+    for (const node of [...activeMidiNodes]) {
+      try { node.stop(); } catch (_) {}
+      try { node.disconnect(); } catch (_) {}
+    }
+    activeMidiNodes.clear();
+    if (midiMasterGain) {
+      try { midiMasterGain.disconnect(); } catch (_) {}
+      midiMasterGain = null;
+    }
+    const playBtn = $('midi-play-btn');
+    if (playBtn) playBtn.textContent = '▶ Play Song';
+  }
+
   function stopCurrent() {
     sequence++;
     soundQueue.length = 0;
+    stopMidi();
     activeSound = null;
     activeReverse = false;
     activeAudio = null;
@@ -1374,6 +1407,23 @@
     renderNumpad();
     renderStats();
 
+    const midiSoundSelect = $('midi-sound-select');
+    if (midiSoundSelect && sounds.length > 0) {
+      const prev = midiSoundSelect.value;
+      if (midiSoundSelect.options.length !== sounds.length) {
+        midiSoundSelect.replaceChildren();
+        for (const s of sounds) {
+          const opt = document.createElement('option');
+          opt.value = s.name;
+          opt.textContent = s.name;
+          midiSoundSelect.appendChild(opt);
+        }
+        if (prev && sounds.some(s => s.name === prev)) {
+          midiSoundSelect.value = prev;
+        }
+      }
+    }
+
     if (sounds.length === 0) {
       const loading = document.createElement('div');
 
@@ -1728,6 +1778,216 @@
     });
     $('random-sound-btn')?.addEventListener('click', playRandomSound);
 
+    const trimLeadingSilence = (context, buffer) => {
+      const threshold = 0.015;
+      let startSample = 0;
+      const len = buffer.length;
+      const chCount = buffer.numberOfChannels;
+      for (let i = 0; i < len; i++) {
+        let loud = false;
+        for (let c = 0; c < chCount; c++) {
+          if (Math.abs(buffer.getChannelData(c)[i]) > threshold) {
+            loud = true;
+            break;
+          }
+        }
+        if (loud) {
+          startSample = Math.max(0, i - Math.floor(context.sampleRate * 0.005));
+          break;
+        }
+      }
+      if (startSample === 0) return buffer;
+      const newLen = Math.max(1, len - startSample);
+      const trimmed = context.createBuffer(chCount, newLen, buffer.sampleRate);
+      for (let c = 0; c < chCount; c++) {
+        trimmed.copyToChannel(buffer.getChannelData(c).subarray(startSample), c);
+      }
+      return trimmed;
+    };
+
+    const getMidiSoundBuffer = async (sound, context) => {
+      if (decodedBufferCache.has(sound.url)) {
+        return decodedBufferCache.get(sound.url);
+      }
+      const res = await fetch(sound.url);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const bytes = await res.arrayBuffer();
+      const decoded = await context.decodeAudioData(bytes);
+      const trimmed = trimLeadingSilence(context, decoded);
+      decodedBufferCache.set(sound.url, trimmed);
+      return trimmed;
+    };
+
+    const playMidiSong = async () => {
+      if (midiPlaying) {
+        stopMidi();
+        updatePlayingUI();
+        return;
+      }
+      if (!parsedMidi) return;
+      const soundName = $('midi-sound-select')?.value;
+      const sound = sounds.find(s => s.name === soundName) || sounds[0];
+      if (!sound) return;
+
+      const statusEl = $('midi-status');
+      const playBtn = $('midi-play-btn');
+      if (!window.Tone || !Tone.getContext) {
+        showStatus('Web Audio / Tone.js is unavailable for Song Maker.');
+        return;
+      }
+
+      stopCurrent();
+      if (statusEl) statusEl.textContent = `Decoding "${sound.name}"…`;
+      if (playBtn) playBtn.disabled = true;
+
+      try {
+        await Tone.start();
+        const context = Tone.getContext().rawContext;
+        const buffer = await getMidiSoundBuffer(sound, context);
+
+        const trackChoice = $('midi-track-select')?.value || 'all';
+        const rawNotes = [];
+        if (trackChoice === 'all') {
+          for (const track of parsedMidi.tracks) {
+            if (track.channel === 9) continue; // Skip drum channel when mixing all tracks
+            rawNotes.push(...track.notes);
+          }
+          if (rawNotes.length === 0) {
+            for (const track of parsedMidi.tracks) rawNotes.push(...track.notes);
+          }
+        } else {
+          const idx = Number(trackChoice);
+          if (parsedMidi.tracks[idx]) rawNotes.push(...parsedMidi.tracks[idx].notes);
+        }
+
+        if (rawNotes.length === 0) {
+          if (statusEl) statusEl.textContent = 'No notes found in selected track.';
+          if (playBtn) playBtn.disabled = false;
+          return;
+        }
+
+        rawNotes.sort((a, b) => a.time - b.time);
+        const notes = rawNotes.slice(0, 2500);
+        const speed = Number($('midi-tempo')?.value) || 1;
+        const octaveOffset = Number($('midi-octave')?.value) || 0;
+        const baseMidi = 60; // C4
+
+        const limiter = context.createDynamicsCompressor();
+        limiter.threshold.value = -10;
+        limiter.ratio.value = 12;
+        midiMasterGain = context.createGain();
+        midiMasterGain.gain.value = 0.65 * effectiveVolume();
+        midiMasterGain.connect(limiter);
+        limiter.connect(context.destination);
+
+        const startAt = context.currentTime + 0.06;
+        let maxEnd = 0;
+
+        for (const note of notes) {
+          const when = startAt + note.time / speed;
+          const dur = Math.max(0.06, Math.min(note.duration / speed, buffer.duration));
+          const semitones = note.midi - baseMidi + octaveOffset * 12;
+          const rate = Math.max(0.125, Math.min(8, Math.pow(2, semitones / 12)));
+
+          const src = context.createBufferSource();
+          src.buffer = buffer;
+          src.playbackRate.value = rate;
+
+          const env = context.createGain();
+          const vel = Math.max(0.15, Math.min(1, note.velocity || 0.8));
+          env.gain.setValueAtTime(0.001, when);
+          env.gain.linearRampToValueAtTime(vel, when + 0.008);
+          env.gain.setValueAtTime(vel, when + Math.max(0.01, dur - 0.035));
+          env.gain.exponentialRampToValueAtTime(0.001, when + dur + 0.02);
+
+          src.connect(env);
+          env.connect(midiMasterGain);
+          src.start(when);
+          src.stop(when + dur + 0.03);
+          activeMidiNodes.add(src);
+          src.onended = () => {
+            activeMidiNodes.delete(src);
+            try { env.disconnect(); } catch (_) {}
+          };
+
+          maxEnd = Math.max(maxEnd, note.time / speed + dur + 0.05);
+        }
+
+        midiPlaying = true;
+        if (playBtn) {
+          playBtn.disabled = false;
+          playBtn.textContent = '■ Stop Song';
+        }
+        if (statusEl) statusEl.textContent = `Playing ${notes.length} notes with "${sound.name}"`;
+        setPlaybackLabel(`🎹 ${sound.name}`);
+
+        midiEndTimer = setTimeout(() => {
+          stopMidi();
+          if (statusEl) statusEl.textContent = `Finished (${notes.length} notes)`;
+          updatePlayingUI();
+        }, maxEnd * 1000 + 100);
+      } catch (error) {
+        console.error('MIDI playback error:', error);
+        stopMidi();
+        if (playBtn) playBtn.disabled = false;
+        if (statusEl) statusEl.textContent = `Could not decode "${sound.name}" for Song Maker.`;
+      }
+    };
+
+    $('midi-toggle-btn')?.addEventListener('click', () => {
+      const panel = $('midi-panel');
+      const btn = $('midi-toggle-btn');
+      if (!panel) return;
+      panel.hidden = !panel.hidden;
+      if (btn) {
+        btn.classList.toggle('selected', !panel.hidden);
+        btn.setAttribute('aria-pressed', String(!panel.hidden));
+      }
+    });
+
+    $('midi-file-input')?.addEventListener('change', async event => {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      const statusEl = $('midi-status');
+      const trackSelect = $('midi-track-select');
+      const playBtn = $('midi-play-btn');
+      if (!window.Midi) {
+        if (statusEl) statusEl.textContent = 'MIDI parser library failed to load.';
+        return;
+      }
+      try {
+        stopMidi();
+        const bytes = await file.arrayBuffer();
+        parsedMidi = new window.Midi(bytes);
+        if (trackSelect) {
+          trackSelect.replaceChildren();
+          const allOpt = document.createElement('option');
+          allOpt.value = 'all';
+          allOpt.textContent = 'All tracks';
+          trackSelect.appendChild(allOpt);
+          parsedMidi.tracks.forEach((track, idx) => {
+            if (!track.notes || track.notes.length === 0) return;
+            const opt = document.createElement('option');
+            opt.value = String(idx);
+            const label = track.name || track.instrument?.name || `Track ${idx + 1}`;
+            opt.textContent = `${label} (${track.notes.length} notes)`;
+            trackSelect.appendChild(opt);
+          });
+          trackSelect.disabled = false;
+        }
+        const totalNotes = parsedMidi.tracks.reduce((sum, t) => sum + t.notes.length, 0);
+        if (statusEl) statusEl.textContent = `Loaded "${file.name}" (${totalNotes} notes)`;
+        if (playBtn) playBtn.disabled = totalNotes === 0;
+      } catch (error) {
+        console.error('Failed to parse MIDI:', error);
+        parsedMidi = null;
+        if (statusEl) statusEl.textContent = 'Invalid MIDI file.';
+        if (playBtn) playBtn.disabled = true;
+      }
+    });
+
+    $('midi-play-btn')?.addEventListener('click', playMidiSong);
+
     $('search-input')?.addEventListener(
       'input',
       render
@@ -1889,7 +2149,7 @@
           target?.isContentEditable;
 
         if (event.key === 'Escape' && !assignmentMenu) {
-          if (activeInstances.size > 0) {
+          if (activeInstances.size > 0 || midiPlaying) {
             event.preventDefault();
             stopCurrent();
           }
@@ -1905,7 +2165,7 @@
         }
 
         if (event.code === 'Space' && !(target instanceof HTMLButtonElement)) {
-          if (activeInstances.size > 0) {
+          if (activeInstances.size > 0 || midiPlaying) {
             event.preventDefault();
             stopCurrent();
           }

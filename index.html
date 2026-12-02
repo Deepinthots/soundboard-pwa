@@ -965,11 +965,93 @@ h1 {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
+}
+
+.midi-panel {
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--panel);
+}
+.midi-panel[hidden] {
+  display: none !important;
+}
+.midi-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+.midi-panel-header h2 {
+  margin: 0;
+  font-size: .88rem;
+  font-weight: 600;
+}
+.midi-status {
+  color: var(--muted);
+  font-size: .74rem;
+}
+.midi-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.midi-file-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: #141917;
+  color: var(--text);
+  font-size: .76rem;
+  cursor: pointer;
+}
+.midi-file-label:hover {
+  border-color: var(--accent-light);
+  background: var(--hover);
+}
+.midi-file-label input {
+  display: none;
+}
+.midi-inline-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: .74rem;
+}
+.midi-play-btn {
+  padding: 6px 13px;
+  border: 1px solid var(--accent);
+  border-radius: 7px;
+  background: #203328;
+  color: var(--text);
+  font: inherit;
+  font-size: .76rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.midi-play-btn:hover:not(:disabled) {
+  border-color: var(--accent-light);
+  background: var(--hover);
+}
+.midi-play-btn:disabled {
+  opacity: .45;
+  cursor: default;
 }
 </style>
 
 <!-- Tone.js for pitch shifting without changing speed -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+<!-- @tonejs/midi for parsing uploaded .mid files in the browser -->
+<script src="https://cdn.jsdelivr.net/npm/@tonejs/midi@2.0.28/build/Midi.js"></script>
 
 </head>
 
@@ -1186,8 +1268,46 @@ h1 {
         <option value="favorites">Sort: Favorites First</option>
       </select>
       <button type="button" id="random-sound-btn" class="toolbar-btn" title="Play a random sound">🎲 Random</button>
+      <button type="button" id="midi-toggle-btn" class="toolbar-btn" aria-pressed="false" title="Play a MIDI song using any sound on the board">🎹 Song Maker</button>
     </div>
   </div>
+
+  <section id="midi-panel" class="midi-panel" hidden aria-label="MIDI Song Maker">
+    <div class="midi-panel-header">
+      <h2>MIDI Song Maker</h2>
+      <span id="midi-status" class="midi-status">Upload a .mid file and pick any sound to play the melody</span>
+    </div>
+    <div class="midi-controls">
+      <label class="midi-file-label">
+        <span>Upload .mid</span>
+        <input type="file" id="midi-file-input" accept=".mid,.midi">
+      </label>
+      <select id="midi-sound-select" class="filter-select" aria-label="Instrument sound"></select>
+      <select id="midi-track-select" class="filter-select" aria-label="MIDI track" disabled>
+        <option value="all">All tracks</option>
+      </select>
+      <label class="midi-inline-label" for="midi-octave">
+        Octave
+        <select id="midi-octave" class="filter-select" aria-label="Octave shift">
+          <option value="-2">-2</option>
+          <option value="-1">-1</option>
+          <option value="0" selected>0</option>
+          <option value="1">+1</option>
+          <option value="2">+2</option>
+        </select>
+      </label>
+      <label class="midi-inline-label" for="midi-tempo">
+        Speed
+        <select id="midi-tempo" class="filter-select" aria-label="Song speed">
+          <option value="0.75">0.75×</option>
+          <option value="1" selected>1.0×</option>
+          <option value="1.25">1.25×</option>
+          <option value="1.5">1.5×</option>
+        </select>
+      </label>
+      <button type="button" id="midi-play-btn" class="midi-play-btn" disabled>▶ Play Song</button>
+    </div>
+  </section>
 
   <section
     id="sounds-container"
