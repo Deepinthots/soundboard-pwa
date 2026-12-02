@@ -36,6 +36,8 @@
   let echoLevel = 0;
   let voiceFilter = 'off';
   let overlapEnabled = false;
+  let queueEnabled = false;
+  const soundQueue = [];
   const pendingTails = new Set();
   const activeInstances = new Set();
 
@@ -642,6 +644,18 @@
     overlapEnabled = Boolean(enabled);
     const btn = $('overlap-toggle');
     if (btn) btn.setAttribute('aria-pressed', String(overlapEnabled));
+    if (overlapEnabled && queueEnabled) setQueue(false);
+  }
+
+  function setQueue(enabled) {
+    queueEnabled = Boolean(enabled);
+    const btn = $('queue-toggle');
+    if (btn) btn.setAttribute('aria-pressed', String(queueEnabled));
+    if (queueEnabled && overlapEnabled) setOverlap(false);
+    if (!queueEnabled) {
+      soundQueue.length = 0;
+      updatePlayingUI();
+    }
   }
 
   function setPlaybackLabel(name = 'Stopped') {
@@ -653,13 +667,14 @@
     for (const inst of activeInstances) {
       if (inst.sound) playingNames.add(inst.sound.name);
     }
+    const queueSuffix = soundQueue.length > 0 ? ` (+${soundQueue.length} queued)` : '';
     if (activeInstances.size === 0) {
       setPlaybackLabel('Stopped');
     } else if (activeInstances.size === 1) {
       const [only] = activeInstances;
-      setPlaybackLabel(only.sound ? only.sound.name : 'Playing');
+      setPlaybackLabel((only.sound ? only.sound.name : 'Playing') + queueSuffix);
     } else {
-      setPlaybackLabel(`${activeInstances.size} sounds playing`);
+      setPlaybackLabel(`${activeInstances.size} sounds playing${queueSuffix}`);
     }
     document.querySelectorAll('.sound-button[data-sound-name]').forEach(btn => {
       btn.classList.toggle('playing', playingNames.has(btn.dataset.soundName));
@@ -888,6 +903,7 @@
 
   function stopCurrent() {
     sequence++;
+    soundQueue.length = 0;
     activeSound = null;
     activeReverse = false;
     activeAudio = null;
@@ -1443,7 +1459,7 @@
       button.addEventListener(
         'click',
         event => {
-          if (!overlapEnabled && !event.shiftKey &&
+          if (!overlapEnabled && !queueEnabled && !event.shiftKey &&
               activeInstances.size === 1 &&
               [...activeInstances][0].sound?.name === sound.name) {
             stopCurrent();
@@ -1502,7 +1518,7 @@
     setTimeout(() => tail.dispose(), 6000);
   }
 
-  async function play(sound, { reverse = false } = {}) {
+  async function play(sound, { reverse = false, fromQueue = false } = {}) {
     if (newSounds.has(sound.name)) {
       newSounds.delete(sound.name);
       try { localStorage.setItem(NEW_SOUNDS_KEY, JSON.stringify([...newSounds])); } catch (_) {}
@@ -1511,6 +1527,11 @@
           btn.querySelector('.sound-new-badge')?.remove();
         }
       });
+    }
+    if (queueEnabled && !fromQueue && activeInstances.size > 0) {
+      soundQueue.push({ sound, reverse });
+      updatePlayingUI();
+      return;
     }
     if (!overlapEnabled) {
       stopCurrent();
@@ -1551,6 +1572,10 @@
             activeReverse = false;
           }
           updatePlayingUI();
+          if (queueEnabled && soundQueue.length > 0 && activeInstances.size === 0) {
+            const next = soundQueue.shift();
+            play(next.sound, { reverse: next.reverse, fromQueue: true });
+          }
         }, { once: true });
 
         await audio.play();
@@ -1616,6 +1641,10 @@
         }
         updatePlayingUI();
         retainEffectTail(routing, effect);
+        if (queueEnabled && soundQueue.length > 0 && activeInstances.size === 0) {
+          const next = soundQueue.shift();
+          play(next.sound, { reverse: next.reverse, fromQueue: true });
+        }
       };
 
       if (reversed) {
@@ -1667,12 +1696,14 @@
     setEcho(0);
     setVoiceFilter('off');
     setOverlap(false);
+    setQueue(false);
     setPlaybackLabel();
     $('echo-slider')?.addEventListener('input', event => setEcho(event.target.value));
     $('echo-reset')?.addEventListener('click', () => setEcho(0));
     $('voice-filter')?.addEventListener('change', event => setVoiceFilter(event.target.value));
     $('effects-reset-all')?.addEventListener('click', resetAllEffects);
     $('overlap-toggle')?.addEventListener('click', () => setOverlap(!overlapEnabled));
+    $('queue-toggle')?.addEventListener('click', () => setQueue(!queueEnabled));
     $('sound-stop')?.addEventListener('click', stopCurrent);
 
     const setFilter = nextFilter => {
