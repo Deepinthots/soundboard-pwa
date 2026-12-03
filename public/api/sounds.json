@@ -176,6 +176,11 @@
       "mp3": "/sounds/FF Victory.mp3"
     },
     {
+      "name": "Gerudo Valley",
+      "artist": "Office",
+      "mp3": "/sounds/Gerudo Valley.mp3"
+    },
+    {
       "name": "Goat Ray",
       "artist": "Office",
       "mp3": "/sounds/Goat Ray.mp3"
