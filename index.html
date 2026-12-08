@@ -1099,6 +1099,33 @@ h1 {
   font-size: .72rem;
   padding: 3px 6px;
 }
+.midi-seek-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+.midi-seek-row[hidden] {
+  display: none !important;
+}
+.midi-seek-bar {
+  flex: 1;
+  accent-color: var(--accent-light);
+  cursor: pointer;
+  height: 6px;
+}
+.midi-seek-bar:disabled {
+  opacity: .45;
+  cursor: default;
+}
+.midi-time-label {
+  color: var(--muted);
+  font-size: .74rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  min-width: 78px;
+  text-align: right;
+}
 
 .pr-wrap {
   margin-top: 10px;
@@ -1633,6 +1660,12 @@ body.studio-open #piano-panel {
         </select>
       </label>
       <button type="button" id="midi-play-btn" class="midi-play-btn" disabled>▶ Play Song</button>
+      <button type="button" id="midi-pause-btn" class="midi-play-btn" disabled>⏸ Pause</button>
+      <button type="button" id="midi-stop-btn" class="midi-play-btn" disabled>■ Stop</button>
+    </div>
+    <div id="midi-seek-row" class="midi-seek-row" hidden>
+      <input type="range" id="midi-seek-bar" class="midi-seek-bar" min="0" max="100" step="0.1" value="0" aria-label="Seek MIDI song">
+      <span id="midi-time-label" class="midi-time-label">0:00 / 0:00</span>
     </div>
     <div id="midi-track-sounds" class="midi-track-sounds" hidden></div>
   </section>

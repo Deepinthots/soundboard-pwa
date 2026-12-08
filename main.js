@@ -947,12 +947,53 @@
   }
 
   let midiSchedulerTimer = null;
+  let midiProgressTimer = null;
+  let midiPaused = false;
+  let midiOffsetSongSec = 0;
+  let midiTotalRawSec = 0;
+  let midiCurrentSpeed = 1;
+  let midiPlayStartAudioTime = 0;
+  let midiSeeking = false;
 
-  function stopMidi() {
-    midiPlaying = false;
-    stopPianoRoll();
+  function formatMidiTime(sec) {
+    const s = Math.max(0, Math.floor(sec || 0));
+    const m = Math.floor(s / 60);
+    const rem = s % 60;
+    return `${m}:${rem < 10 ? '0' : ''}${rem}`;
+  }
+
+  function updateMidiSeekUI(songSec = midiOffsetSongSec, totalRawSec = midiTotalRawSec, speed = midiCurrentSpeed) {
+    const seekBar = $('midi-seek-bar');
+    const timeLabel = $('midi-time-label');
+    const safeSpeed = speed || 1;
+    const totalWall = Math.max(0.1, totalRawSec / safeSpeed);
+    const curWall = Math.max(0, Math.min(totalWall, songSec / safeSpeed));
+    if (seekBar) {
+      seekBar.max = totalWall.toFixed(2);
+      if (!midiSeeking) seekBar.value = curWall.toFixed(2);
+    }
+    if (timeLabel) {
+      timeLabel.textContent = `${formatMidiTime(curWall)} / ${formatMidiTime(totalWall)}`;
+    }
+  }
+
+  function updateMidiTransportButtons() {
+    const playBtn = $('midi-play-btn');
+    const pauseBtn = $('midi-pause-btn');
+    const stopBtn = $('midi-stop-btn');
+    if (playBtn) {
+      playBtn.disabled = !parsedMidi || midiPlaying;
+      playBtn.textContent = midiPaused && midiOffsetSongSec > 0 ? '▶ Resume' : '▶ Play Song';
+    }
+    if (pauseBtn) pauseBtn.disabled = !midiPlaying;
+    if (stopBtn) stopBtn.disabled = !midiPlaying && !midiPaused && midiOffsetSongSec <= 0;
+  }
+
+  function stopMidiAudioOnly() {
     clearInterval(midiSchedulerTimer);
     midiSchedulerTimer = null;
+    clearInterval(midiProgressTimer);
+    midiProgressTimer = null;
     clearTimeout(midiEndTimer);
     midiEndTimer = null;
     for (const node of [...activeMidiNodes]) {
@@ -964,8 +1005,35 @@
       try { midiMasterGain.disconnect(); } catch (_) {}
       midiMasterGain = null;
     }
-    const playBtn = $('midi-play-btn');
-    if (playBtn) playBtn.textContent = '▶ Play Song';
+  }
+
+  function pauseMidi() {
+    if (!midiPlaying) return;
+    const context = window.Tone && Tone.getContext ? Tone.getContext().rawContext : null;
+    if (context) {
+      const elapsedWall = Math.max(0, context.currentTime - midiPlayStartAudioTime);
+      midiOffsetSongSec = Math.min(midiTotalRawSec, midiOffsetSongSec + elapsedWall * midiCurrentSpeed);
+    }
+    midiPlaying = false;
+    midiPaused = true;
+    stopMidiAudioOnly();
+    updateMidiSeekUI();
+    updateMidiTransportButtons();
+    const statusEl = $('midi-status');
+    if (statusEl) statusEl.textContent = `Paused at ${formatMidiTime(midiOffsetSongSec / (midiCurrentSpeed || 1))}`;
+    updatePlayingUI();
+  }
+
+  function stopMidi(resetSeek = true) {
+    midiPlaying = false;
+    midiPaused = false;
+    stopPianoRoll();
+    stopMidiAudioOnly();
+    if (resetSeek) {
+      midiOffsetSongSec = 0;
+      updateMidiSeekUI(0, midiTotalRawSec, Number($('midi-tempo')?.value) || 1);
+    }
+    updateMidiTransportButtons();
   }
 
   function stopCurrent() {
@@ -1958,12 +2026,9 @@
       }
     };
 
-    const playMidiSong = async () => {
-      if (midiPlaying) {
-        stopMidi();
-        updatePlayingUI();
-        return;
-      }
+    const playMidiSong = async (seekStartSec = null) => {
+      const isSeekRestart = typeof seekStartSec === 'number' && Number.isFinite(seekStartSec);
+      if (!isSeekRestart && midiPlaying) return;
       if (!parsedMidi) return;
       const defaultSoundName = $('midi-sound-select')?.value;
       const defaultSound = sounds.find(s => s.name === defaultSoundName) || sounds[0];
@@ -1999,7 +2064,14 @@
         return;
       }
 
-      stopCurrent();
+      const startOffset = isSeekRestart ? Math.max(0, seekStartSec) : midiOffsetSongSec;
+      if (isSeekRestart) {
+        stopMidiAudioOnly();
+      } else {
+        stopCurrent();
+      }
+      midiOffsetSongSec = startOffset;
+      midiPaused = false;
       if (statusEl) statusEl.textContent = 'Decoding track sounds…';
       if (playBtn) playBtn.disabled = true;
 
@@ -2071,11 +2143,18 @@
 
         if (events.length === 0) {
           if (statusEl) statusEl.textContent = 'No playable notes found.';
-          if (playBtn) playBtn.disabled = false;
+          updateMidiTransportButtons();
           return;
         }
 
         events.sort((a, b) => a.time - b.time);
+        const lastEv = events[events.length - 1];
+        const totalRawSec = lastEv.time + Math.min(lastEv.duration, MAX_NOTE_DURATION);
+        midiTotalRawSec = totalRawSec;
+        midiCurrentSpeed = speed;
+
+        const clampedOffset = Math.max(0, Math.min(totalRawSec, startOffset));
+        midiOffsetSongSec = clampedOffset;
 
         const limiter = context.createDynamicsCompressor();
         limiter.threshold.value = -10;
@@ -2085,8 +2164,13 @@
         midiMasterGain.connect(limiter);
         limiter.connect(context.destination);
 
-        const startAt = context.currentTime + 0.08;
+        const startAt = context.currentTime + 0.05;
+        midiPlayStartAudioTime = startAt;
+
         let eventIdx = 0;
+        while (eventIdx < events.length && events[eventIdx].time < clampedOffset - 0.02) {
+          eventIdx++;
+        }
         const prevStopByTrack = new Map();
 
         const scheduleWindow = () => {
@@ -2094,9 +2178,10 @@
           const horizon = context.currentTime + 0.9;
           while (eventIdx < events.length) {
             const ev = events[eventIdx];
-            const when = startAt + ev.time / speed;
+            const when = startAt + (ev.time - clampedOffset) / speed;
             if (when > horizon) break;
             eventIdx++;
+            if (when < context.currentTime - 0.05) continue;
 
             const dur = Math.max(
               0.05,
@@ -2147,30 +2232,36 @@
         };
 
         midiPlaying = true;
-        if (playBtn) {
-          playBtn.disabled = false;
-          playBtn.textContent = '■ Stop Song';
-        }
-        const lastEv = events[events.length - 1];
-        const totalSec = (lastEv.time + Math.min(lastEv.duration, MAX_NOTE_DURATION)) / speed;
+        updateMidiTransportButtons();
+        updateMidiSeekUI(clampedOffset, totalRawSec, speed);
+
+        const totalWallSec = totalRawSec / speed;
+        const remainingWallSec = Math.max(0.05, (totalRawSec - clampedOffset) / speed);
         const soundLabel = uniqueSounds.size === 1
           ? `"${[...uniqueSounds.values()][0].name}"`
           : `${uniqueSounds.size} sounds across ${trackEntries.length} tracks`;
-        if (statusEl) statusEl.textContent = `Playing ${events.length} notes (${Math.round(totalSec)}s) with ${soundLabel}`;
+        if (statusEl) statusEl.textContent = `Playing ${events.length} notes (${formatMidiTime(totalWallSec)}) with ${soundLabel}`;
         setPlaybackLabel(uniqueSounds.size === 1 ? `🎹 ${[...uniqueSounds.values()][0].name}` : `🎹 ${trackEntries.length} MIDI tracks`);
 
         scheduleWindow();
         midiSchedulerTimer = setInterval(scheduleWindow, 200);
+        midiProgressTimer = setInterval(() => {
+          if (!midiPlaying) return;
+          const curSongSec = Math.min(
+            totalRawSec,
+            clampedOffset + Math.max(0, context.currentTime - startAt) * speed
+          );
+          updateMidiSeekUI(curSongSec, totalRawSec, speed);
+        }, 100);
 
         midiEndTimer = setTimeout(() => {
-          stopMidi();
+          stopMidi(true);
           if (statusEl) statusEl.textContent = `Finished (${events.length} notes)`;
           updatePlayingUI();
-        }, totalSec * 1000 + 250);
+        }, remainingWallSec * 1000 + 250);
       } catch (error) {
         console.error('MIDI playback error:', error);
-        stopMidi();
-        if (playBtn) playBtn.disabled = false;
+        stopMidi(true);
         if (statusEl) statusEl.textContent = 'Could not decode sound(s) for MIDI Upload.';
       }
     };
@@ -2191,13 +2282,13 @@
       if (!file) return;
       const statusEl = $('midi-status');
       const trackSelect = $('midi-track-select');
-      const playBtn = $('midi-play-btn');
+      const seekRow = $('midi-seek-row');
       if (!window.Midi) {
         if (statusEl) statusEl.textContent = 'MIDI parser library failed to load.';
         return;
       }
       try {
-        stopMidi();
+        stopMidi(true);
         const bytes = await file.arrayBuffer();
         parsedMidi = new window.Midi(bytes);
         midiTrackSettings.clear();
@@ -2227,19 +2318,75 @@
         }
         renderMidiTrackSounds();
         const totalNotes = parsedMidi.tracks.reduce((sum, t) => sum + t.notes.length, 0);
+        midiTotalRawSec = parsedMidi.duration || 0;
+        midiCurrentSpeed = Number($('midi-tempo')?.value) || 1;
+        midiOffsetSongSec = 0;
+        if (seekRow) seekRow.hidden = totalNotes === 0;
+        updateMidiSeekUI(0, midiTotalRawSec, midiCurrentSpeed);
+        updateMidiTransportButtons();
         if (statusEl) statusEl.textContent = `Loaded "${file.name}" (${totalNotes} notes)`;
-        if (playBtn) playBtn.disabled = totalNotes === 0;
       } catch (error) {
         console.error('Failed to parse MIDI:', error);
         parsedMidi = null;
+        midiTotalRawSec = 0;
+        midiOffsetSongSec = 0;
         midiTrackSettings.clear();
         renderMidiTrackSounds();
+        if (seekRow) seekRow.hidden = true;
+        updateMidiTransportButtons();
         if (statusEl) statusEl.textContent = 'Invalid MIDI file.';
-        if (playBtn) playBtn.disabled = true;
       }
     });
 
-    $('midi-play-btn')?.addEventListener('click', playMidiSong);
+    $('midi-play-btn')?.addEventListener('click', () => playMidiSong());
+    $('midi-pause-btn')?.addEventListener('click', pauseMidi);
+    $('midi-stop-btn')?.addEventListener('click', () => {
+      stopMidi(true);
+      const statusEl = $('midi-status');
+      if (statusEl && parsedMidi) statusEl.textContent = 'Stopped at 0:00';
+      updatePlayingUI();
+    });
+
+    $('midi-seek-bar')?.addEventListener('input', event => {
+      midiSeeking = true;
+      const speed = Number($('midi-tempo')?.value) || midiCurrentSpeed || 1;
+      const totalWall = Math.max(0.1, midiTotalRawSec / speed);
+      const curWall = Math.max(0, Math.min(totalWall, Number(event.target.value) || 0));
+      const timeLabel = $('midi-time-label');
+      if (timeLabel) timeLabel.textContent = `${formatMidiTime(curWall)} / ${formatMidiTime(totalWall)}`;
+    });
+
+    $('midi-seek-bar')?.addEventListener('change', event => {
+      midiSeeking = false;
+      const speed = Number($('midi-tempo')?.value) || midiCurrentSpeed || 1;
+      const targetWall = Math.max(0, Number(event.target.value) || 0);
+      const targetSongSec = Math.min(midiTotalRawSec, targetWall * speed);
+      midiOffsetSongSec = targetSongSec;
+      if (midiPlaying) {
+        playMidiSong(targetSongSec);
+      } else {
+        updateMidiSeekUI(targetSongSec, midiTotalRawSec, speed);
+        updateMidiTransportButtons();
+        const statusEl = $('midi-status');
+        if (statusEl && parsedMidi) {
+          statusEl.textContent = `${midiPaused ? 'Paused' : 'Ready'} at ${formatMidiTime(targetWall)}`;
+        }
+      }
+    });
+
+    $('midi-tempo')?.addEventListener('change', () => {
+      const speed = Number($('midi-tempo')?.value) || 1;
+      midiCurrentSpeed = speed;
+      if (midiPlaying) {
+        const context = window.Tone && Tone.getContext ? Tone.getContext().rawContext : null;
+        const curSongSec = context
+          ? Math.min(midiTotalRawSec, midiOffsetSongSec + Math.max(0, context.currentTime - midiPlayStartAudioTime) * speed)
+          : midiOffsetSongSec;
+        playMidiSong(curSongSec);
+      } else {
+        updateMidiSeekUI(midiOffsetSongSec, midiTotalRawSec, speed);
+      }
+    });
 
     const studioTracksEl = $('studio-tracks');
     const studioDropzone = $('studio-dropzone');
