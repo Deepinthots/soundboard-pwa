@@ -1029,31 +1029,46 @@
       const panner = context.createStereoPanner ? node(context.createStereoPanner()) : null;
 
       const schedulePassBy = (clipDur) => {
-        const dur = Math.max(1.2, Math.min(clipDur || 3.4, 8.0));
-        const t0 = context.currentTime;
-        const tPass = t0 + dur * 0.46;
-        const tEnd = t0 + dur;
+        const dur = Math.max(1.4, Math.min(clipDur || 3.4, 8.0));
+        const t0 = context.currentTime + 0.005;
+        const steps = 64;
+        const d0 = 0.24;
+        const maxR = Math.hypot(1, d0);
 
-        lp.frequency.cancelScheduledValues(t0);
-        lp.frequency.setValueAtTime(520, t0);
-        lp.frequency.exponentialRampToValueAtTime(9000, tPass);
-        lp.frequency.exponentialRampToValueAtTime(380, tEnd);
+        const lpCurve = new Float32Array(steps);
+        const delayCurve = new Float32Array(steps);
+        const gainCurve = new Float32Array(steps);
+        const panCurve = new Float32Array(steps);
 
-        doppler.delayTime.cancelScheduledValues(t0);
-        doppler.delayTime.setValueAtTime(0.065, t0);
-        doppler.delayTime.linearRampToValueAtTime(0.005, tPass);
-        doppler.delayTime.linearRampToValueAtTime(0.17, tEnd);
+        for (let i = 0; i < steps; i++) {
+          const p = i / (steps - 1);
+          const x = (p - 0.5) * 2; // -1 (left) -> 0 (front) -> +1 (right)
+          const r = Math.hypot(x, d0);
+          const proximity = d0 / r; // smooth bell: ~0.23 at ends, 1.0 at center
+          const normDist = (r - d0) / (maxR - d0); // 1 at ends -> 0 at center -> 1 at ends
 
-        swell.gain.cancelScheduledValues(t0);
-        swell.gain.setValueAtTime(0.16, t0);
-        swell.gain.exponentialRampToValueAtTime(1.18, tPass);
-        swell.gain.exponentialRampToValueAtTime(0.12, tEnd);
+          lpCurve[i] = 380 + (9000 - 380) * Math.pow(proximity, 1.45);
+          delayCurve[i] = 0.004 + 0.115 * normDist;
+          gainCurve[i] = 0.14 + 1.04 * Math.pow(proximity, 0.95);
+          panCurve[i] = Math.max(-0.98, Math.min(0.98, x / r));
+        }
+
+        lp.frequency.cancelScheduledValues(context.currentTime);
+        lp.frequency.setValueAtTime(lpCurve[0], context.currentTime);
+        lp.frequency.setValueCurveAtTime(lpCurve, t0, dur);
+
+        doppler.delayTime.cancelScheduledValues(context.currentTime);
+        doppler.delayTime.setValueAtTime(delayCurve[0], context.currentTime);
+        doppler.delayTime.setValueCurveAtTime(delayCurve, t0, dur);
+
+        swell.gain.cancelScheduledValues(context.currentTime);
+        swell.gain.setValueAtTime(gainCurve[0], context.currentTime);
+        swell.gain.setValueCurveAtTime(gainCurve, t0, dur);
 
         if (panner) {
-          panner.pan.cancelScheduledValues(t0);
-          panner.pan.setValueAtTime(-0.95, t0);
-          panner.pan.linearRampToValueAtTime(0.0, tPass);
-          panner.pan.linearRampToValueAtTime(0.95, tEnd);
+          panner.pan.cancelScheduledValues(context.currentTime);
+          panner.pan.setValueAtTime(panCurve[0], context.currentTime);
+          panner.pan.setValueCurveAtTime(panCurve, t0, dur);
         }
       };
 
