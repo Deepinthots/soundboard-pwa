@@ -738,15 +738,18 @@
     } else if (voiceFilter === 'chorus') {
       const mix = node(context.createGain());
       const clean = node(context.createGain());
-      clean.gain.value = 0.5;
+      clean.gain.value = 0.36;
       connect(input, clean); clean.connect(mix);
 
       const voices = [
-        { delay: 0.018, rate: 0.8, depth: 0.003, gain: 0.38 },
-        { delay: 0.031, rate: 1.35, depth: 0.004, gain: 0.38 }
+        { delay: 0.014, rate: 0.65, depth: 0.0045, gain: 0.36, pan: -0.75 },
+        { delay: 0.021, rate: 1.15, depth: 0.0055, gain: 0.36, pan: 0.75 },
+        { delay: 0.029, rate: 0.85, depth: 0.006,  gain: 0.34, pan: -0.4 },
+        { delay: 0.037, rate: 1.45, depth: 0.0065, gain: 0.34, pan: 0.4 },
+        { delay: 0.046, rate: 0.52, depth: 0.007,  gain: 0.30, pan: 0.0 }
       ];
       for (const v of voices) {
-        const d = node(context.createDelay(0.1));
+        const d = node(context.createDelay(0.12));
         d.delayTime.value = v.delay;
         const lfo = context.createOscillator();
         lfo.type = 'sine';
@@ -757,7 +760,37 @@
         lfo.start(); oscillators.push(lfo);
         const vg = node(context.createGain());
         vg.gain.value = v.gain;
-        connect(input, d); d.connect(vg); vg.connect(mix);
+        connect(input, d); d.connect(vg);
+        if (context.createStereoPanner) {
+          const panner = node(context.createStereoPanner());
+          panner.pan.value = v.pan;
+          vg.connect(panner); panner.connect(mix);
+        } else {
+          vg.connect(mix);
+        }
+      }
+
+      if (Tone.PitchShift) {
+        const harmonies = [
+          { pitch: 12,  delay: 0.024, gain: 0.28, pan: -0.55 },
+          { pitch: -12, delay: 0.032, gain: 0.32, pan: 0.55 },
+          { pitch: 7,   delay: 0.040, gain: 0.22, pan: 0.25 }
+        ];
+        for (const h of harmonies) {
+          const ps = toneNode(new Tone.PitchShift({ pitch: h.pitch, wet: 1 }));
+          const hd = node(context.createDelay(0.1));
+          hd.delayTime.value = h.delay;
+          const hg = node(context.createGain());
+          hg.gain.value = h.gain;
+          connect(input, ps); connect(ps, hd); hd.connect(hg);
+          if (context.createStereoPanner) {
+            const panner = node(context.createStereoPanner());
+            panner.pan.value = h.pan;
+            hg.connect(panner); panner.connect(mix);
+          } else {
+            hg.connect(mix);
+          }
+        }
       }
       input = mix;
     } else if (voiceFilter === 'underwater') {
