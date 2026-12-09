@@ -13,17 +13,78 @@ permissions:
   contents: write
 
 jobs:
-  build-tauri:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: windows-latest
-            args: ""
-          - platform: macos-latest
-            args: "--target universal-apple-darwin"
+  prepare-release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create or update desktop-latest release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          NOTES=$(cat << 'EOF'
+          **No installation or admin rights required!** Download the portable app below and double-click to run.
 
-    runs-on: ${{ matrix.platform }}
+          ### Background Global Hotkeys
+          - **`Ctrl + Numpad 1–9`** — Play Quick Slots `1–9` from anywhere (even while minimized or in another app/game)
+          - **`Ctrl + Shift + Numpad 1–9`** — Play Quick Slots `1–9` in reverse
+          - **`Ctrl + Numpad 0`** — Stop playback
+
+          ### Portable Downloads
+          - **Windows (Portable Single `.exe`):** Download **`The-Archives-Portable-Windows.exe`** and double-click to run (no installer).
+          - **macOS (Portable `.app` Zip):** Download **`The-Archives-Portable-macOS.zip`**, unzip it anywhere, and open **`The Archives.app`**.
+
+          > **Auto-updating UI & Sounds:** Loads the live soundboard (`https://deepinthots.github.io/soundboard-pwa/`) directly, so new sounds, audio output routing, and UI updates appear automatically without re-downloading.
+          EOF
+          )
+          git tag -f desktop-latest
+          git push -f origin desktop-latest
+          if gh release view desktop-latest >/dev/null 2>&1; then
+            gh release edit desktop-latest --title "The Archives Portable Desktop App (Global Hotkeys)" --notes "$NOTES"
+          else
+            gh release create desktop-latest --title "The Archives Portable Desktop App (Global Hotkeys)" --notes "$NOTES"
+          fi
+
+  build-windows-portable:
+    needs: prepare-release
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Tauri CLI
+        working-directory: desktop
+        run: npm install
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./desktop/src-tauri -> target"
+
+      - name: Build Portable Windows EXE
+        working-directory: desktop
+        run: npx tauri build --no-bundle
+
+      - name: Upload Portable EXE to Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          Copy-Item "desktop/src-tauri/target/release/the-archives-desktop.exe" "The-Archives-Portable-Windows.exe"
+          $oldAssets = gh release view desktop-latest --json assets --jq '.assets[].name' | Where-Object { $_ -match '\.(msi|exe)$' -and $_ -ne 'The-Archives-Portable-Windows.exe' }
+          foreach ($a in $oldAssets) {
+            gh release delete-asset desktop-latest $a -y
+          }
+          gh release upload desktop-latest "The-Archives-Portable-Windows.exe" --clobber
+
+  build-macos-portable:
+    needs: prepare-release
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
 
@@ -39,31 +100,24 @@ jobs:
       - name: Setup Rust stable
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
 
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: "./desktop/src-tauri -> target"
 
-      - name: Build & Release Desktop App
-        uses: tauri-apps/tauri-action@v0
+      - name: Build Portable macOS Universal App
+        working-directory: desktop
+        run: npx tauri build --bundles app --target universal-apple-darwin
+
+      - name: Zip & Upload Portable macOS App to Release
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          projectPath: desktop
-          tagName: desktop-latest
-          releaseName: "The Archives Desktop App (Global Ctrl+Numpad Hotkeys)"
-          releaseBody: |
-            Lightweight desktop companion for **The Archives** soundboard with **background Global Hotkeys**:
-            - **`Ctrl + Numpad 1–9`**: Play Quick Slots `1–9` from anywhere (even when minimized or in another app/game)
-            - **`Ctrl + Shift + Numpad 1–9`**: Play Quick Slots `1–9` in reverse
-            - **`Ctrl + Numpad 0`**: Stop playback
-
-            ### Downloads
-            - **Windows:** Download and run `The.Archives_1.0.1_x64-setup.exe` (or `.msi`).
-            - **macOS (Apple Silicon & Intel):** Download `The.Archives_1.0.1_universal.dmg` and drag **The Archives** to Applications.
-
-            > **Auto-updating UI & Sounds:** This wrapper loads the live soundboard directly (`https://deepinthots.github.io/soundboard-pwa/`), so new sounds, audio output selector, and web features appear automatically without reinstalling.
-          releaseDraft: false
-          prerelease: false
-          args: ${{ matrix.args }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd "desktop/src-tauri/target/universal-apple-darwin/release/bundle/macos"
+          ditto -c -k --sequesterRsrc --keepParent "The Archives.app" "$GITHUB_WORKSPACE/The-Archives-Portable-macOS.zip"
+          cd "$GITHUB_WORKSPACE"
+          for a in $(gh release view desktop-latest --json assets --jq '.assets[].name' | grep -E '\.dmg$'); do
+            gh release delete-asset desktop-latest "$a" -y || true
+          done
+          gh release upload desktop-latest "The-Archives-Portable-macOS.zip" --clobber

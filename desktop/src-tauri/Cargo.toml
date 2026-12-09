@@ -1,7 +1,7 @@
 [package]
 name = "the-archives-desktop"
-version = "1.0.1"
-description = "The Archives Soundboard Desktop Companion (Global Ctrl+Numpad Hotkeys)"
+version = "1.0.2"
+description = "The Archives Soundboard Desktop Companion (Portable Global Ctrl+Numpad Hotkeys)"
 authors = ["The Archives"]
 edition = "2021"
 
