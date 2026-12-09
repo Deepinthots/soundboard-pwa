@@ -946,6 +946,11 @@ h1 {
   font: inherit;
   font-size: .79rem;
   cursor: pointer;
+  text-decoration: none;
+}
+.toolbar-btn[hidden],
+.overlap-toggle[hidden] {
+  display: none !important;
 }
 .toolbar-btn:hover,
 .toolbar-select:hover {
@@ -1552,6 +1557,9 @@ body.studio-open #piano-panel {
         <button type="button" id="queue-toggle" class="overlap-toggle" aria-pressed="false" title="Queue clicked sounds to play one after another">
           <span class="toggle-dot" aria-hidden="true"></span>Queue
         </button>
+        <button type="button" id="global-hotkeys-toggle" class="overlap-toggle selected" aria-pressed="true" hidden title="Enable background Numpad 1–9 hotkeys even when another app or game is focused (Numpad 0 stops)">
+          <span class="toggle-dot" aria-hidden="true"></span>Global Keys
+        </button>
         <button type="button" id="sound-stop" class="sound-stop">■ &nbsp; STOP</button>
       </div>
     </div>
@@ -1579,7 +1587,7 @@ body.studio-open #piano-panel {
       </div>
     </div>
     <div id="stats-summary" class="stats-summary"></div>
-    <div class="stats-table-wrap">
+    <div id="stats-table-wrap" class="stats-table-wrap">
       <table class="stats-table">
         <thead><tr><th>Sound</th><th>Plays</th></tr></thead>
         <tbody id="stats-rows"></tbody>
@@ -1602,6 +1610,7 @@ body.studio-open #piano-panel {
       <button type="button" id="random-sound-btn" class="toolbar-btn" title="Play a random sound">🎲 Random</button>
       <button type="button" id="piano-toggle-btn" class="toolbar-btn" aria-pressed="false" title="Open multi-track Piano Roll Studio">🎹 Studio</button>
       <button type="button" id="midi-toggle-btn" class="toolbar-btn" aria-pressed="false" title="Upload a MIDI file and play it using any sound on the board">🎼 MIDI Upload</button>
+      <a id="desktop-app-link" class="toolbar-btn" href="https://github.com/Deepinthots/soundboard-pwa/releases/tag/desktop-latest" target="_blank" rel="noopener" title="Download lightweight Windows/Mac Desktop App for background Numpad 1–9 hotkeys">🖥 Desktop App</a>
     </div>
   </div>
 

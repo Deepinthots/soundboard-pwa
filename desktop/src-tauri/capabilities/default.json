@@ -1,0 +1,20 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Default capabilities for The Archives desktop companion",
+  "windows": ["main"],
+  "remote": {
+    "urls": [
+      "https://deepinthots.github.io/*",
+      "https://soundboardpwa.netlify.app/*"
+    ]
+  },
+  "permissions": [
+    "core:default",
+    "global-shortcut:allow-is-registered",
+    "global-shortcut:allow-register",
+    "global-shortcut:allow-register-all",
+    "global-shortcut:allow-unregister",
+    "global-shortcut:allow-unregister-all"
+  ]
+}

@@ -1,0 +1,13 @@
+[package]
+name = "the-archives-desktop"
+version = "1.0.0"
+description = "The Archives Soundboard Desktop Companion (Global Numpad Hotkeys)"
+authors = ["The Archives"]
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-global-shortcut = "2"

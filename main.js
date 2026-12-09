@@ -1443,8 +1443,54 @@
       renderNumpad();
     });
 
+    let lastGlobalHotkeyAt = 0;
+    let globalHotkeysEnabled = true;
+
+    window.__archivesGlobalNumpad = (key, reverse = false) => {
+      if (!globalHotkeysEnabled) return;
+      const sound = getNumpadSound(String(key));
+      if (!sound) return;
+      lastGlobalHotkeyAt = performance.now();
+      play(sound, { reverse: Boolean(reverse) });
+    };
+
+    window.__archivesGlobalStop = () => {
+      if (!globalHotkeysEnabled) return;
+      lastGlobalHotkeyAt = performance.now();
+      stopCurrent();
+    };
+
+    const isDesktopApp = Boolean(window.__ARCHIVES_DESKTOP__ || window.__TAURI_INTERNALS__ || window.__TAURI__);
+    if (isDesktopApp) {
+      const dlLink = $('desktop-app-link');
+      if (dlLink) dlLink.hidden = true;
+      const globalBtn = $('global-hotkeys-toggle');
+      if (globalBtn) {
+        globalBtn.hidden = false;
+        const storedGlobal = localStorage.getItem('archives-global-hotkeys-v1');
+        if (storedGlobal === '0') globalHotkeysEnabled = false;
+        const syncGlobalBtn = () => {
+          globalBtn.classList.toggle('selected', globalHotkeysEnabled);
+          globalBtn.setAttribute('aria-pressed', String(globalHotkeysEnabled));
+          const invoke = window.__TAURI__?.core?.invoke || window.__TAURI_INTERNALS__?.invoke;
+          if (invoke) {
+            invoke('set_global_hotkeys_enabled', { enabled: globalHotkeysEnabled }).catch(() => {});
+          }
+        };
+        syncGlobalBtn();
+        globalBtn.addEventListener('click', () => {
+          globalHotkeysEnabled = !globalHotkeysEnabled;
+          try {
+            localStorage.setItem('archives-global-hotkeys-v1', globalHotkeysEnabled ? '1' : '0');
+          } catch (_) {}
+          syncGlobalBtn();
+        });
+      }
+    }
+
     document.addEventListener('keydown', event => {
       if (event.repeat || event.ctrlKey || event.altKey || event.metaKey) return;
+      if (performance.now() - lastGlobalHotkeyAt < 120) return;
       const target = event.target;
       if (target instanceof HTMLInputElement ||
           target instanceof HTMLTextAreaElement ||
