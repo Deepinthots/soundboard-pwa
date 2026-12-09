@@ -782,7 +782,7 @@
   }
 
   function setVoiceFilter(value) {
-    if (!['off', 'wobble', 'chorus', 'underwater', 'tremolo', 'demon', 'funky'].includes(value)) return;
+    if (!['off', 'wobble', 'chorus', 'underwater', 'tremolo', 'demon', 'funky', 'icecream'].includes(value)) return;
     voiceFilter = value;
     if ($('voice-filter')) $('voice-filter').value = value;
     // Rebuild the routing at the next play; avoids unsafe graph rewiring.
@@ -1009,6 +1009,76 @@
       }));
       connect(input, wah);
       input = wah;
+    } else if (voiceFilter === 'icecream') {
+      const hp = node(context.createBiquadFilter());
+      hp.type = 'highpass';
+      hp.frequency.value = 250;
+
+      const horn = node(context.createBiquadFilter());
+      horn.type = 'peaking';
+      horn.frequency.value = 1900;
+      horn.Q.value = 1.4;
+      horn.gain.value = 4.5;
+
+      const lp = node(context.createBiquadFilter());
+      lp.type = 'lowpass';
+      lp.Q.value = 0.85;
+
+      const doppler = node(context.createDelay(0.4));
+      const swell = node(context.createGain());
+      const panner = context.createStereoPanner ? node(context.createStereoPanner()) : null;
+
+      const schedulePassBy = (clipDur) => {
+        const dur = Math.max(1.2, Math.min(clipDur || 3.4, 8.0));
+        const t0 = context.currentTime;
+        const tPass = t0 + dur * 0.46;
+        const tEnd = t0 + dur;
+
+        lp.frequency.cancelScheduledValues(t0);
+        lp.frequency.setValueAtTime(520, t0);
+        lp.frequency.exponentialRampToValueAtTime(9000, tPass);
+        lp.frequency.exponentialRampToValueAtTime(380, tEnd);
+
+        doppler.delayTime.cancelScheduledValues(t0);
+        doppler.delayTime.setValueAtTime(0.065, t0);
+        doppler.delayTime.linearRampToValueAtTime(0.005, tPass);
+        doppler.delayTime.linearRampToValueAtTime(0.17, tEnd);
+
+        swell.gain.cancelScheduledValues(t0);
+        swell.gain.setValueAtTime(0.16, t0);
+        swell.gain.exponentialRampToValueAtTime(1.18, tPass);
+        swell.gain.exponentialRampToValueAtTime(0.12, tEnd);
+
+        if (panner) {
+          panner.pan.cancelScheduledValues(t0);
+          panner.pan.setValueAtTime(-0.95, t0);
+          panner.pan.linearRampToValueAtTime(0.0, tPass);
+          panner.pan.linearRampToValueAtTime(0.95, tEnd);
+        }
+      };
+
+      const knownDur = (providedSource?.buffer?.duration) ||
+        (audio && Number.isFinite(audio.duration) ? audio.duration : 0);
+      schedulePassBy(knownDur);
+      if (audio && (!Number.isFinite(audio.duration) || audio.duration <= 0)) {
+        audio.addEventListener('loadedmetadata', () => {
+          if (!disposed && Number.isFinite(audio.duration) && audio.duration > 0) {
+            schedulePassBy(audio.duration);
+          }
+        }, { once: true });
+      }
+
+      connect(input, hp);
+      hp.connect(horn);
+      horn.connect(lp);
+      lp.connect(doppler);
+      doppler.connect(swell);
+      if (panner) {
+        swell.connect(panner);
+        input = panner;
+      } else {
+        input = swell;
+      }
     }
 
     const dry = node(context.createGain());
