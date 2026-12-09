@@ -1514,12 +1514,16 @@ body.studio-open #piano-panel {
         </div>
       </div>
 
-      <div class="presets-row" aria-label="Effect presets">
+      <div class="presets-row" aria-label="Effect presets and audio output">
         <select id="preset-select" class="filter-select" aria-label="Saved effect presets">
           <option value="">Presets…</option>
         </select>
         <button id="preset-save" class="pitch-reset" type="button">Save preset</button>
         <button id="preset-delete" class="pitch-reset" type="button" disabled>Delete</button>
+        <select id="audio-output-select" class="filter-select" aria-label="Audio output device" title="Choose audio output device (Speakers, Headphones, Virtual Cable / Mic)">
+          <option value="">🔊 Output: System Default</option>
+        </select>
+        <button id="audio-output-refresh" class="pitch-reset" type="button" title="Scan / unlock full list of audio output devices (headphones, speakers, virtual mic cables)">↻ Devices</button>
       </div>
 
     </div>
@@ -1544,7 +1548,7 @@ body.studio-open #piano-panel {
         <button type="button" class="numpad-slot" data-numpad="2"></button>
         <button type="button" class="numpad-slot" data-numpad="3"></button>
       </div>
-      <p class="numpad-hint">Shift+click/key reverses · Space or Esc stops</p>
+      <p class="numpad-hint">Ctrl+Numpad 1–9 plays · Shift reverses · Space / Esc / Ctrl+Numpad 0 stops</p>
     </div>
     <div class="numpad-playback">
       <div class="numpad-playback-title">
@@ -1557,7 +1561,7 @@ body.studio-open #piano-panel {
         <button type="button" id="queue-toggle" class="overlap-toggle" aria-pressed="false" title="Queue clicked sounds to play one after another">
           <span class="toggle-dot" aria-hidden="true"></span>Queue
         </button>
-        <button type="button" id="global-hotkeys-toggle" class="overlap-toggle selected" aria-pressed="true" hidden title="Enable background Numpad 1–9 hotkeys even when another app or game is focused (Numpad 0 stops)">
+        <button type="button" id="global-hotkeys-toggle" class="overlap-toggle selected" aria-pressed="true" hidden title="Enable background Ctrl+Numpad 1–9 hotkeys even when another app or game is focused (Ctrl+Numpad 0 stops)">
           <span class="toggle-dot" aria-hidden="true"></span>Global Keys
         </button>
         <button type="button" id="sound-stop" class="sound-stop">■ &nbsp; STOP</button>

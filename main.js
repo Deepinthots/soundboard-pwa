@@ -515,6 +515,150 @@
   }
 
   /*
+    AUDIO OUTPUT DEVICE SELECTION (Speakers / Headphones / Virtual Mic Cable)
+  */
+
+  const OUTPUT_SINK_STORAGE_KEY = 'archives-audio-sink-v1';
+  let selectedSinkId = '';
+  try {
+    selectedSinkId = localStorage.getItem(OUTPUT_SINK_STORAGE_KEY) || '';
+  } catch (_) {}
+
+  let sinkStreamDest = null;
+  let sinkBridgeAudio = null;
+  let sinkAppliedContext = null;
+
+  function getAudioDestination(context) {
+    if (selectedSinkId && typeof context.setSinkId !== 'function' && sinkStreamDest && sinkAppliedContext === context) {
+      return sinkStreamDest;
+    }
+    return context.destination;
+  }
+
+  async function applyAudioOutputSink(sinkId, persist = true) {
+    selectedSinkId = sinkId || '';
+    if (persist) {
+      try { localStorage.setItem(OUTPUT_SINK_STORAGE_KEY, selectedSinkId); } catch (_) {}
+    }
+
+    for (const inst of activeInstances) {
+      if (inst.audio && !inst.routing && typeof inst.audio.setSinkId === 'function') {
+        try { await inst.audio.setSinkId(selectedSinkId); } catch (_) {}
+      }
+    }
+
+    const context = window.Tone && Tone.getContext ? Tone.getContext().rawContext : null;
+    if (!context) return;
+
+    if (typeof context.setSinkId === 'function') {
+      try {
+        await context.setSinkId(selectedSinkId);
+      } catch (err) {
+        console.warn('AudioContext.setSinkId failed:', err);
+        showStatus('Selected audio output device is unavailable; using system default.');
+        selectedSinkId = '';
+        const sel = $('audio-output-select');
+        if (sel) sel.value = '';
+      }
+      return;
+    }
+
+    // Fallback for browsers with HTMLMediaElement.setSinkId but not AudioContext.setSinkId
+    if (typeof HTMLMediaElement !== 'undefined' && typeof HTMLMediaElement.prototype.setSinkId === 'function') {
+      if (!selectedSinkId) {
+        if (sinkBridgeAudio) {
+          try { sinkBridgeAudio.pause(); sinkBridgeAudio.srcObject = null; } catch (_) {}
+        }
+        return;
+      }
+      try {
+        if (!sinkStreamDest || sinkAppliedContext !== context) {
+          sinkStreamDest = context.createMediaStreamDestination();
+          sinkAppliedContext = context;
+        }
+        if (!sinkBridgeAudio) {
+          sinkBridgeAudio = new Audio();
+          sinkBridgeAudio.autoplay = true;
+        }
+        if (sinkBridgeAudio.srcObject !== sinkStreamDest.stream) {
+          sinkBridgeAudio.srcObject = sinkStreamDest.stream;
+        }
+        await sinkBridgeAudio.setSinkId(selectedSinkId);
+        await sinkBridgeAudio.play().catch(() => {});
+      } catch (err) {
+        console.warn('MediaStream sink bridge failed:', err);
+        showStatus('Could not switch output device in this browser.');
+      }
+    }
+  }
+
+  async function refreshAudioOutputDevices(requestPermission = false) {
+    const sel = $('audio-output-select');
+    const refreshBtn = $('audio-output-refresh');
+    if (!sel) return;
+
+    const sinkSupported = Boolean(
+      navigator.mediaDevices?.enumerateDevices &&
+      ((window.AudioContext && typeof AudioContext.prototype.setSinkId === 'function') ||
+       (typeof HTMLMediaElement !== 'undefined' && typeof HTMLMediaElement.prototype.setSinkId === 'function'))
+    );
+
+    if (!sinkSupported) {
+      sel.hidden = true;
+      if (refreshBtn) refreshBtn.hidden = true;
+      return;
+    }
+
+    try {
+      if (requestPermission && navigator.mediaDevices.getUserMedia) {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          stream.getTracks().forEach(t => t.stop());
+        } catch (_) {
+          showStatus('Allow microphone/audio permission to list all output devices (headphones, speakers, virtual cables).');
+        }
+      }
+
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const outputs = devices.filter(d => d.kind === 'audiooutput');
+
+      sel.replaceChildren();
+      const defOpt = document.createElement('option');
+      defOpt.value = '';
+      defOpt.textContent = '🔊 Output: System Default';
+      sel.appendChild(defOpt);
+
+      let idx = 1;
+      let hasUnlockedLabels = false;
+      for (const d of outputs) {
+        if (!d.deviceId || d.deviceId === 'default' || d.deviceId === 'communications') continue;
+        if (d.label) hasUnlockedLabels = true;
+        const opt = document.createElement('option');
+        opt.value = d.deviceId;
+        opt.textContent = `🔊 ${d.label || `Audio Output ${idx}`}`;
+        sel.appendChild(opt);
+        idx++;
+      }
+
+      if (selectedSinkId && [...sel.options].some(o => o.value === selectedSinkId)) {
+        sel.value = selectedSinkId;
+      } else if (selectedSinkId && hasUnlockedLabels) {
+        selectedSinkId = '';
+        sel.value = '';
+      }
+
+      if (refreshBtn) {
+        refreshBtn.textContent = hasUnlockedLabels ? '↻ Outputs' : '🔓 List Outputs';
+        refreshBtn.title = hasUnlockedLabels
+          ? 'Refresh audio output devices (Speakers, Headphones, Virtual Mic Cable)'
+          : 'Click to unlock and list all Speakers, Headphones, and Virtual Mic outputs';
+      }
+    } catch (err) {
+      console.warn('Unable to enumerate audio outputs:', err);
+    }
+  }
+
+  /*
     SHARED REVERB PROCESSING
     Uses the browser's native ConvolverNode after optional pitch shifting.
     Neither playback mode uses MP3 decodeAudioData().
@@ -895,7 +1039,7 @@
     echoDelay.connect(echoFeedback);
     echoFeedback.connect(echoDelay);
     limiter.connect(output);
-    output.connect(context.destination);
+    output.connect(getAudioDestination(context));
 
     let disposed = false;
     const routing = {
@@ -1216,6 +1360,8 @@
   const NUMPAD_SOUND_TYPE = 'application/x-archives-sound';
   const NUMPAD_SLOT_TYPE = 'application/x-archives-slot';
   let numpadBindings = {};
+  let activeDraggedSoundName = '';
+  let activeDraggedSlotKey = '';
 
   function readNumpadBindings() {
     try {
@@ -1387,19 +1533,26 @@
           event.preventDefault();
           return;
         }
-        event.dataTransfer.effectAllowed = 'move';
-        event.dataTransfer.setData(NUMPAD_SLOT_TYPE, key);
+        activeDraggedSlotKey = key;
+        activeDraggedSoundName = sound.name;
+        event.dataTransfer.effectAllowed = 'copyMove';
+        try { event.dataTransfer.setData(NUMPAD_SLOT_TYPE, key); } catch (_) {}
         event.dataTransfer.setData('text/plain', sound.name);
       });
 
       slot.addEventListener('dragover', event => {
-        if (!event.dataTransfer) return;
-        const types = Array.from(event.dataTransfer.types);
-        if (!types.includes(NUMPAD_SLOT_TYPE) &&
-            !types.includes(NUMPAD_SOUND_TYPE)) return;
+        if (!event.dataTransfer && !activeDraggedSoundName && !activeDraggedSlotKey) return;
+        const types = event.dataTransfer ? Array.from(event.dataTransfer.types) : [];
+        if (!activeDraggedSoundName &&
+            !activeDraggedSlotKey &&
+            !types.includes(NUMPAD_SLOT_TYPE) &&
+            !types.includes(NUMPAD_SOUND_TYPE) &&
+            !types.includes('text/plain')) return;
         event.preventDefault();
-        event.dataTransfer.dropEffect = types.includes(NUMPAD_SLOT_TYPE)
-          ? 'move' : 'copy';
+        if (event.dataTransfer) {
+          event.dataTransfer.dropEffect = (activeDraggedSlotKey || types.includes(NUMPAD_SLOT_TYPE))
+            ? 'move' : 'copy';
+        }
         slot.classList.add('drag-over');
       });
 
@@ -1411,10 +1564,11 @@
         event.preventDefault();
         slot.classList.remove('drag-over');
         const transfer = event.dataTransfer;
-        if (!transfer) return;
 
-        const fromKey = transfer.getData(NUMPAD_SLOT_TYPE);
+        const fromKey = (transfer && transfer.getData(NUMPAD_SLOT_TYPE)) || activeDraggedSlotKey;
         if (fromKey && /^[1-9]$/.test(fromKey)) {
+          activeDraggedSlotKey = '';
+          activeDraggedSoundName = '';
           if (fromKey === key || !numpadBindings[fromKey]) return;
           const oldTarget = numpadBindings[key];
           numpadBindings[key] = numpadBindings[fromKey];
@@ -1425,11 +1579,15 @@
           return;
         }
 
-        const name = transfer.getData(NUMPAD_SOUND_TYPE);
+        const name = (transfer && (transfer.getData(NUMPAD_SOUND_TYPE) || transfer.getData('text/plain'))) || activeDraggedSoundName;
+        activeDraggedSlotKey = '';
+        activeDraggedSoundName = '';
         if (name) bindSoundToNumpad(key, name);
       });
 
       slot.addEventListener('dragend', () => {
+        activeDraggedSlotKey = '';
+        activeDraggedSoundName = '';
         document.querySelectorAll('.numpad-slot').forEach(item =>
           item.classList.remove('drag-over'));
       });
@@ -1489,13 +1647,13 @@
     }
 
     document.addEventListener('keydown', event => {
-      if (event.repeat || event.ctrlKey || event.altKey || event.metaKey) return;
-      if (performance.now() - lastGlobalHotkeyAt < 120) return;
-      const target = event.target;
-      if (target instanceof HTMLInputElement ||
-          target instanceof HTMLTextAreaElement ||
-          target instanceof HTMLSelectElement ||
-          target?.isContentEditable) return;
+      if (event.repeat || !event.ctrlKey || event.altKey || event.metaKey) return;
+      if (performance.now() - lastGlobalHotkeyAt < 150) return;
+      if (event.code === 'Numpad0' || event.code === 'Digit0') {
+        event.preventDefault();
+        stopCurrent();
+        return;
+      }
       if (!/^(?:Numpad|Digit)[1-9]$/.test(event.code)) return;
       const key = event.code.slice(-1);
       const sound = getNumpadSound(key);
@@ -1641,10 +1799,16 @@
       button.dataset.soundName = sound.name;
       button.title = 'Click to play · Shift+click to reverse · Right-click to assign to numpad';
       button.addEventListener('dragstart', event => {
+        activeDraggedSlotKey = '';
+        activeDraggedSoundName = sound.name;
         if (!event.dataTransfer) return;
         event.dataTransfer.effectAllowed = 'copy';
-        event.dataTransfer.setData(NUMPAD_SOUND_TYPE, sound.name);
+        try { event.dataTransfer.setData(NUMPAD_SOUND_TYPE, sound.name); } catch (_) {}
         event.dataTransfer.setData('text/plain', sound.name);
+      });
+      button.addEventListener('dragend', () => {
+        activeDraggedSoundName = '';
+        activeDraggedSlotKey = '';
       });
       button.className = 'sound-button';
       if (playingNames.has(sound.name)) {
@@ -1797,6 +1961,9 @@
         audio.src = sound.url;
         audio.volume = effectiveVolume();
         audio.playbackRate = mode === 'speed' ? rateFromPosition(position) : 1;
+        if (selectedSinkId && typeof audio.setSinkId === 'function') {
+          await audio.setSinkId(selectedSinkId).catch(() => {});
+        }
         inst = { sound, audio, player: null, routing: null, effect: null };
         activeAudio = audio;
         activeSound = sound;
@@ -1825,6 +1992,7 @@
       }
 
       await Tone.start();
+      if (selectedSinkId) await applyAudioOutputSink(selectedSinkId, false);
       if (thisSequence !== sequence) return;
 
       const reversed = reverse;
@@ -1925,6 +2093,16 @@
     document.title = 'The Archives';
     initStats();
     initNumpad();
+    refreshAudioOutputDevices(false);
+    $('audio-output-select')?.addEventListener('change', event => {
+      applyAudioOutputSink(event.target.value, true);
+    });
+    $('audio-output-refresh')?.addEventListener('click', () => {
+      refreshAudioOutputDevices(true);
+    });
+    if (navigator.mediaDevices?.addEventListener) {
+      navigator.mediaDevices.addEventListener('devicechange', () => refreshAudioOutputDevices(false));
+    }
     setReverb(reverbLevel);
     $('reverb-slider')?.addEventListener('input', event => setReverb(event.target.value));
     $('reverb-reset')?.addEventListener('click', () => setReverb(0));
@@ -2070,12 +2248,11 @@
         });
 
         row.addEventListener('dragover', event => {
-          if (!event.dataTransfer) return;
-          const types = Array.from(event.dataTransfer.types);
-          if (!types.includes(NUMPAD_SOUND_TYPE) && !types.includes('text/plain')) return;
+          const types = event.dataTransfer ? Array.from(event.dataTransfer.types) : [];
+          if (!activeDraggedSoundName && !types.includes(NUMPAD_SOUND_TYPE) && !types.includes('text/plain')) return;
           event.preventDefault();
           event.stopPropagation();
-          event.dataTransfer.dropEffect = 'copy';
+          if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
           row.classList.add('drag-over');
         });
         row.addEventListener('dragleave', event => {
@@ -2085,8 +2262,9 @@
         });
         row.addEventListener('drop', event => {
           const transfer = event.dataTransfer;
-          if (!transfer) return;
-          const droppedName = transfer.getData(NUMPAD_SOUND_TYPE) || transfer.getData('text/plain');
+          const droppedName = (transfer && (transfer.getData(NUMPAD_SOUND_TYPE) || transfer.getData('text/plain'))) || activeDraggedSoundName;
+          activeDraggedSoundName = '';
+          activeDraggedSlotKey = '';
           if (!droppedName || !sounds.some(s => s.name === droppedName)) return;
           event.preventDefault();
           event.stopPropagation();
@@ -2156,6 +2334,7 @@
 
       try {
         await Tone.start();
+        if (selectedSinkId) await applyAudioOutputSink(selectedSinkId, false);
         const context = Tone.getContext().rawContext;
 
         const trackEntries = [];
@@ -2241,7 +2420,7 @@
         midiMasterGain = context.createGain();
         midiMasterGain.gain.value = (0.7 / Math.sqrt(trackEntries.length)) * effectiveVolume();
         midiMasterGain.connect(limiter);
-        limiter.connect(context.destination);
+        limiter.connect(getAudioDestination(context));
 
         const startAt = context.currentTime + 0.05;
         midiPlayStartAudioTime = startAt;
@@ -2538,7 +2717,7 @@
       env.gain.setValueAtTime(vol, now + Math.max(0.01, dur - 0.05));
       env.gain.exponentialRampToValueAtTime(0.001, now + dur + 0.03);
       src.connect(env);
-      env.connect(context.destination);
+      env.connect(getAudioDestination(context));
       src.start(now);
       src.stop(now + dur + 0.04);
       activeMidiNodes.add(src);
@@ -2569,7 +2748,10 @@
         return;
       }
       try {
-        if (context.state !== 'running') await Tone.start();
+        if (context.state !== 'running') {
+          await Tone.start();
+          if (selectedSinkId) await applyAudioOutputSink(selectedSinkId, false);
+        }
         if (holdControl?.released) return;
         const buffer = cached || await getMidiSoundBuffer(sound, context);
         if (holdControl?.released) return;
@@ -2996,11 +3178,10 @@
     const pianoPanelEl = $('piano-panel');
     if (pianoPanelEl) {
       pianoPanelEl.addEventListener('dragover', event => {
-        if (!event.dataTransfer) return;
-        const types = Array.from(event.dataTransfer.types);
-        if (!types.includes(NUMPAD_SOUND_TYPE) && !types.includes('text/plain')) return;
+        const types = event.dataTransfer ? Array.from(event.dataTransfer.types) : [];
+        if (!activeDraggedSoundName && !types.includes(NUMPAD_SOUND_TYPE) && !types.includes('text/plain')) return;
         event.preventDefault();
-        event.dataTransfer.dropEffect = 'copy';
+        if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
         pianoPanelEl.classList.add('drag-over');
         studioDropzone?.classList.add('drag-over');
       });
@@ -3012,8 +3193,9 @@
       });
       pianoPanelEl.addEventListener('drop', event => {
         const transfer = event.dataTransfer;
-        if (!transfer) return;
-        const name = transfer.getData(NUMPAD_SOUND_TYPE) || transfer.getData('text/plain');
+        const name = (transfer && (transfer.getData(NUMPAD_SOUND_TYPE) || transfer.getData('text/plain'))) || activeDraggedSoundName;
+        activeDraggedSoundName = '';
+        activeDraggedSlotKey = '';
         if (!name || !sounds.some(s => s.name === name)) return;
         event.preventDefault();
         pianoPanelEl.classList.remove('drag-over');
@@ -3026,11 +3208,10 @@
     const midiPanelEl = $('midi-panel');
     if (midiPanelEl) {
       midiPanelEl.addEventListener('dragover', event => {
-        if (!event.dataTransfer) return;
-        const types = Array.from(event.dataTransfer.types);
-        if (!types.includes(NUMPAD_SOUND_TYPE) && !types.includes('text/plain')) return;
+        const types = event.dataTransfer ? Array.from(event.dataTransfer.types) : [];
+        if (!activeDraggedSoundName && !types.includes(NUMPAD_SOUND_TYPE) && !types.includes('text/plain')) return;
         event.preventDefault();
-        event.dataTransfer.dropEffect = 'copy';
+        if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
         midiPanelEl.classList.add('drag-over');
       });
       midiPanelEl.addEventListener('dragleave', event => {
@@ -3040,8 +3221,9 @@
       });
       midiPanelEl.addEventListener('drop', event => {
         const transfer = event.dataTransfer;
-        if (!transfer) return;
-        const name = transfer.getData(NUMPAD_SOUND_TYPE) || transfer.getData('text/plain');
+        const name = (transfer && (transfer.getData(NUMPAD_SOUND_TYPE) || transfer.getData('text/plain'))) || activeDraggedSoundName;
+        activeDraggedSoundName = '';
+        activeDraggedSlotKey = '';
         if (!name || !sounds.some(s => s.name === name)) return;
         event.preventDefault();
         midiPanelEl.classList.remove('drag-over');
@@ -3056,6 +3238,7 @@
       const context = window.Tone && Tone.getContext ? Tone.getContext().rawContext : null;
       if (!context) return;
       await Tone.start();
+      if (selectedSinkId) await applyAudioOutputSink(selectedSinkId, false);
       await Promise.all(studioTracks.map(t => {
         const sObj = sounds.find(s => s.name === t.soundName);
         return sObj ? getMidiSoundBuffer(sObj, context).catch(() => {}) : Promise.resolve();

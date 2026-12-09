@@ -48,11 +48,11 @@ fn register_numpad_shortcuts(app: &tauri::AppHandle) -> Result<(), String> {
     ];
 
     for code in codes {
-        let plain = Shortcut::new(None, code);
-        let _ = app.global_shortcut().register(plain);
+        let ctrl_only = Shortcut::new(Some(Modifiers::CONTROL), code);
+        let _ = app.global_shortcut().register(ctrl_only);
         if code != Code::Numpad0 {
-            let shifted = Shortcut::new(Some(Modifiers::SHIFT), code);
-            let _ = app.global_shortcut().register(shifted);
+            let ctrl_shift = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), code);
+            let _ = app.global_shortcut().register(ctrl_shift);
         }
     }
     Ok(())

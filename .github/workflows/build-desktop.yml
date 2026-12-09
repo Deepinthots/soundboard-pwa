@@ -52,14 +52,18 @@ jobs:
         with:
           projectPath: desktop
           tagName: desktop-latest
-          releaseName: "The Archives Desktop App (Global Hotkeys)"
+          releaseName: "The Archives Desktop App (Global Ctrl+Numpad Hotkeys)"
           releaseBody: |
-            Lightweight desktop companion for **The Archives** soundboard with **background Global Numpad Hotkeys** (`Numpad 1–9` to play slots, `Shift+Numpad 1–9` to play in reverse, `Numpad 0` to stop).
+            Lightweight desktop companion for **The Archives** soundboard with **background Global Hotkeys**:
+            - **`Ctrl + Numpad 1–9`**: Play Quick Slots `1–9` from anywhere (even when minimized or in another app/game)
+            - **`Ctrl + Shift + Numpad 1–9`**: Play Quick Slots `1–9` in reverse
+            - **`Ctrl + Numpad 0`**: Stop playback
 
-            - **Windows:** Download and run `The Archives_1.0.0_x64-setup.exe` (or `.msi`).
-            - **macOS (Apple Silicon & Intel):** Download `The Archives_1.0.0_universal.dmg` and drag **The Archives** to Applications.
+            ### Downloads
+            - **Windows:** Download and run `The.Archives_1.0.1_x64-setup.exe` (or `.msi`).
+            - **macOS (Apple Silicon & Intel):** Download `The.Archives_1.0.1_universal.dmg` and drag **The Archives** to Applications.
 
-            > **Auto-updating UI & Sounds:** This wrapper loads the live soundboard directly (`https://deepinthots.github.io/soundboard-pwa/`), so new sounds and web features appear automatically without reinstalling.
+            > **Auto-updating UI & Sounds:** This wrapper loads the live soundboard directly (`https://deepinthots.github.io/soundboard-pwa/`), so new sounds, audio output selector, and web features appear automatically without reinstalling.
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}
