@@ -46,6 +46,11 @@
       "mp3": "/sounds/Billy Hum 3.mp3"
     },
     {
+      "name": "Billy Hum 4",
+      "artist": "Office",
+      "mp3": "/sounds/Billy Hum 4.mp3"
+    },
+    {
       "name": "Billy Inflected",
       "artist": "Office",
       "mp3": "/sounds/Billy Inflected.mp3"
@@ -134,6 +139,21 @@
       "name": "DIP-PY",
       "artist": "Office",
       "mp3": "/sounds/DIP-PY.mp3"
+    },
+    {
+      "name": "Doug OMG",
+      "artist": "Office",
+      "mp3": "/sounds/Doug OMG.mp3"
+    },
+    {
+      "name": "Doug Parmesan",
+      "artist": "Office",
+      "mp3": "/sounds/Doug Parmesan.mp3"
+    },
+    {
+      "name": "Doug Protein",
+      "artist": "Office",
+      "mp3": "/sounds/Doug Protein.mp3"
     },
     {
       "name": "Dry Mop",
