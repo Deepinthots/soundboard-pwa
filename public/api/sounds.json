@@ -146,6 +146,11 @@
       "mp3": "/sounds/Doug OMG.mp3"
     },
     {
+      "name": "Doug Parmageddon",
+      "artist": "Office",
+      "mp3": "/sounds/Doug Parmageddon.mp3"
+    },
+    {
       "name": "Doug Parmesan",
       "artist": "Office",
       "mp3": "/sounds/Doug Parmesan.mp3"
